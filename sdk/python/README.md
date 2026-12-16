@@ -170,6 +170,24 @@ client.revert_graph_edit(edits["objects"][0]["id"], reason="Deleted the wrong no
 # Suppressions can be listed and lifted.
 for s in client.list_graph_suppressions(subject_id)["objects"]:
     print(s["entityKind"], s["nodeType"], s["canonicalName"])
+
+# Merge a duplicate into the surviving node (edges, aliases and provenance move over); returns a "Merge" edit.
+client.merge_graph_node(duplicate["id"], node["id"], reason="Same person")
+```
+
+### Entity resolution review queue
+
+Ingestion resolves candidate nodes against existing entities. Close matches it
+cannot decide on are queued with decision `Review`; a curator merges them or
+marks them distinct.
+
+```python
+queue = client.list_entity_resolutions(subject_id, decision="Review", max_results=20)
+for r in queue["objects"]:
+    print(r["candidateName"], "~", r["matchedNodeName"], r["score"], r["method"])
+
+client.merge_entity_resolution(queue["objects"][0]["id"], reason="Same person")
+client.mark_entity_resolution_distinct(queue["objects"][1]["id"], reason="Different people")
 ```
 
 ### Provenance
@@ -306,7 +324,12 @@ brevity):
   `delete_graph_edge(edge_id, suppress=False, reason=None)`,
   `list_graph_edits(subject_id, entity_id=None)`, `get_graph_edit(id)`,
   `revert_graph_edit(id, reason=None)`, `list_graph_suppressions(subject_id)`,
-  `delete_graph_suppression(id)`
+  `delete_graph_suppression(id)`, `merge_graph_node(node_id, into_node_id,
+  reason=None)`
+- **Entity resolution**: `list_entity_resolutions(subject_id, decision=None,
+  skip=None, max_results=None)` (`decision` is `"Merged"`, `"Distinct"`, or
+  `"Review"`), `get_entity_resolution(id)`, `merge_entity_resolution(id,
+  reason=None)`, `mark_entity_resolution_distinct(id, reason=None)`
 - **Provenance**: `verify_subject_provenance(subject_id, skip=0, max_results=50)`
 - **Search & ask**: `search(q, max=20)`, `query(question, max_results=8,
   subject_id=None, metadata_filter=None)`

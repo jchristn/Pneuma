@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for the graph explorer, graph curation, provenance, audit verification, and health probe methods.
+"""Offline tests for the graph explorer, graph curation, entity resolution, provenance, audit verification, and health probe methods.
 
 A loopback HTTP server records what the SDK sends and answers with canned JSON, so these run without a Pneuma server.
 
@@ -188,6 +188,53 @@ def test_graph_provenance_and_health():
         server.shutdown()
 
 
+
+def test_node_merge_and_entity_resolution():
+    RECORDED.clear()
+    server = _server()
+    try:
+        client = PneumaClient(f"http://127.0.0.1:{server.server_port}", token="tok")
+
+        _respond({"id": "gedit_4", "entityId": "n2", "operation": "Merge"})
+        assert client.merge_graph_node("n2", "n1", reason="same person")["operation"] == "Merge"
+        assert RECORDED[-1]["method"] == "POST"
+        assert RECORDED[-1]["path"] == "/v1.0/graph/nodes/n2/merge"
+        assert RECORDED[-1]["body"] == {"intoNodeId": "n1", "reason": "same person"}
+        client.merge_graph_node("n2", "n1")
+        assert RECORDED[-1]["body"] == {"intoNodeId": "n1"}
+
+        resolution = {"id": "eres_1", "subjectId": "sub_1", "nodeType": "Person", "candidateName": "A. Lovelace",
+                      "matchedNodeId": "n1", "score": 0.82, "method": "Similarity", "decision": "Review", "decidedUtc": None}
+        _respond({"objects": [resolution], "totalRecords": 1})
+        page = client.list_entity_resolutions("sub_1", decision="Review", skip=0, max_results=10)
+        assert RECORDED[-1]["method"] == "GET"
+        assert RECORDED[-1]["path"] == "/v1.0/subjects/sub_1/entity-resolutions"
+        assert RECORDED[-1]["query"] == {"decision": ["Review"], "skip": ["0"], "maxResults": ["10"]}
+        assert page["objects"][0]["score"] == 0.82
+        client.list_entity_resolutions("sub_1")
+        assert RECORDED[-1]["query"] == {}
+
+        _respond(resolution)
+        client.get_entity_resolution("eres_1")
+        assert RECORDED[-1]["method"] == "GET"
+        assert RECORDED[-1]["path"] == "/v1.0/entity-resolutions/eres_1"
+
+        _respond(dict(resolution, decision="Merged", editId="gedit_5"))
+        assert client.merge_entity_resolution("eres_1", reason="confirmed")["decision"] == "Merged"
+        assert RECORDED[-1]["method"] == "POST"
+        assert RECORDED[-1]["path"] == "/v1.0/entity-resolutions/eres_1/merge"
+        assert RECORDED[-1]["body"] == {"reason": "confirmed"}
+
+        _respond(dict(resolution, decision="Distinct"))
+        assert client.mark_entity_resolution_distinct("eres_1")["decision"] == "Distinct"
+        assert RECORDED[-1]["path"] == "/v1.0/entity-resolutions/eres_1/distinct"
+        assert RECORDED[-1]["body"] == {}
+    finally:
+        server.shutdown()
+
+
 if __name__ == "__main__":
     test_graph_provenance_and_health()
     print("  [PASS] graph, provenance, and health")
+    test_node_merge_and_entity_resolution()
+    print("  [PASS] node merge and entity resolution")

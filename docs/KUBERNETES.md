@@ -169,6 +169,7 @@ The main values. See `k8s/helm/pneuma/values.yaml` for every value and its comme
 | `less3.enabled` | `true` | Bundled S3-compatible blob store. |
 | `less3.persistence.size` | `50Gi` | Less3 object storage volume. |
 | `ollama.enabled` | `false` | Bundled Ollama. |
+| `ollama.models` | `[nomic-embed-text, qwen3.5:4b]` | Models a post-install and post-upgrade Job pulls into the bundled Ollama (the server's seeded defaults). Empty to skip. |
 | `litegraph.ui.enabled`, `recalldb.dashboard.enabled` | `true` | Third-party UIs. |
 | `documentatom.ui.enabled`, `less3.ui.enabled` | `false` | Third-party UIs. |
 | `dashboards.{admin,subject,user}.enabled` | `true` | Pneuma dashboards. |

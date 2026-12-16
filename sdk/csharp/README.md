@@ -277,11 +277,28 @@ GraphEdit revert = await client.RevertGraphEditAsync(edits.Objects[0].Id, "Delet
 
 // Suppressions can be listed and lifted.
 EnumerationResult<GraphSuppression> suppressions = await client.ListGraphSuppressionsAsync(subjectId);
+
+// Merge a duplicate into the surviving node (edges, aliases and provenance move over); returns a Merge edit.
+GraphEdit merge = await client.MergeGraphNodeAsync(duplicate.Id, node.Id, "Same person");
+```
+
+### Entity resolution review queue
+
+Ingestion resolves candidate nodes against existing entities. Close matches it cannot decide on are queued with
+decision `Review`; a curator merges them or marks them distinct.
+
+```csharp
+EnumerationResult<EntityResolution> queue = await client.ListEntityResolutionsAsync(subjectId, EntityResolutionDecisionEnum.Review, new EnumerationQuery { MaxResults = 20 });
+foreach (EntityResolution r in queue.Objects)
+    Console.WriteLine(r.CandidateName + " ~ " + r.MatchedNodeName + " (" + r.Score.ToString("0.00") + ", " + r.Method + ")");
+
+EntityResolution merged = await client.MergeEntityResolutionAsync(queue.Objects[0].Id, "Same person");
+EntityResolution distinct = await client.MarkEntityResolutionDistinctAsync(queue.Objects[1].Id, "Different people");
 ```
 
 Other methods: `GetSubjectGraphTypesAsync`, `GetGraphSubgraphAsync`, `FindGraphPathAsync`, `CreateGraphNodeAsync`,
 `CreateGraphEdgeAsync`, `UpdateGraphEdgeAsync`, `DeleteGraphEdgeAsync`, `GetGraphEditAsync`, and
-`DeleteGraphSuppressionAsync`.
+`DeleteGraphSuppressionAsync`. `GetEntityResolutionAsync` reads one entity resolution.
 
 ## Provenance
 
@@ -344,7 +361,8 @@ prompts CRUD; per-subject prompt overrides (list/set/delete); request history
 (list/summary/get/delete/bulk-delete); knowledge-graph node/neighbors/edges; full-text search;
 grounded query; ontologies (versions, approval, rules, taxonomy import, subject pinning, violations,
 operations, and graph and ontology export); the graph explorer (node search, types, subgraph, path,
-node provenance); graph curation (node and edge create/update/delete, edits and revert, suppressions);
+node provenance); graph curation (node and edge create/update/delete/merge, edits and revert, suppressions);
+entity resolution (list/get, merge, mark distinct);
 provenance and audit-chain verification; liveness and readiness probes; and server settings (get/update).
 
 ## Test harness
@@ -352,7 +370,7 @@ provenance and audit-chain verification; liveness and readiness probes; and serv
 `src/Test.Automated` is a console app that runs a smoke test against a live server at
 `http://127.0.0.1:8080` (logging in as `admin@pneuma` / `password`). It prints PASS/FAIL per step
 and exits non-zero on failure. It first runs offline steps that check request building and response
-deserialization (graph explorer, graph curation, provenance, audit verification, health probes) against an
+deserialization (graph explorer, graph curation, entity resolution, provenance, audit verification, health probes) against an
 in-memory HTTP handler. When the server is unreachable it prints SKIPPED for each live step and exits zero
 (unless an offline step failed), so it is safe to run in environments without a server.
 

@@ -10,6 +10,7 @@ namespace Pneuma.Server.Mcp
     using Pneuma.Core.Enums;
     using Pneuma.Core.Graph;
     using Pneuma.Core.Graph.Curation;
+    using Pneuma.Core.Graph.Resolution;
     using Pneuma.Core.Models;
     using Pneuma.Core.Provenance;
     using Pneuma.Core.Security;
@@ -32,6 +33,7 @@ namespace Pneuma.Server.Mcp
         private readonly GraphExplorerService _Explorer;
         private readonly SourceVerifier _Sources;
         private readonly AuditChainVerifier _Chain;
+        private readonly EntityResolutionReviewService _Review;
 
         #endregion
 
@@ -44,9 +46,11 @@ namespace Pneuma.Server.Mcp
         /// <param name="explorer">Graph explorer service.</param>
         /// <param name="sources">Source verifier.</param>
         /// <param name="chain">Audit chain verifier.</param>
+        /// <param name="review">Entity resolution review service.</param>
         /// <exception cref="ArgumentNullException">Thrown when a dependency is null.</exception>
-        public McpCurationTools(DatabaseDriverBase db, AuthorizationService authz, GraphCurationService curation, GraphExplorerService explorer, SourceVerifier sources, AuditChainVerifier chain)
+        public McpCurationTools(DatabaseDriverBase db, AuthorizationService authz, GraphCurationService curation, GraphExplorerService explorer, SourceVerifier sources, AuditChainVerifier chain, EntityResolutionReviewService review)
         {
+            _Review = review ?? throw new ArgumentNullException(nameof(review));
             _Db = db ?? throw new ArgumentNullException(nameof(db));
             _Authz = authz ?? throw new ArgumentNullException(nameof(authz));
             _Curation = curation ?? throw new ArgumentNullException(nameof(curation));
@@ -90,6 +94,9 @@ namespace Pneuma.Server.Mcp
                     case "pneuma_graph_create_edge": return await CreateEdgeAsync(ctx, rc, id, arguments, token).ConfigureAwait(false);
                     case "pneuma_graph_update_edge": return await UpdateEdgeAsync(ctx, rc, id, arguments, token).ConfigureAwait(false);
                     case "pneuma_graph_delete_edge": return await DeleteEdgeAsync(ctx, rc, id, arguments, token).ConfigureAwait(false);
+                    case "pneuma_graph_merge_nodes": return await MergeNodesAsync(ctx, rc, id, arguments, token).ConfigureAwait(false);
+                    case "pneuma_entity_resolutions_list": return await ListResolutionsAsync(ctx, rc, id, arguments, token).ConfigureAwait(false);
+                    case "pneuma_entity_resolution_decide": return await DecideResolutionAsync(ctx, rc, id, arguments, token).ConfigureAwait(false);
                     case "pneuma_graph_list_edits": return await ListEditsAsync(ctx, rc, id, arguments, token).ConfigureAwait(false);
                     case "pneuma_graph_revert_edit": return await RevertAsync(ctx, rc, id, arguments, token).ConfigureAwait(false);
                     case "pneuma_verify_sources": return await VerifySourcesAsync(ctx, rc, id, arguments, token).ConfigureAwait(false);
@@ -124,6 +131,9 @@ namespace Pneuma.Server.Mcp
                 case "pneuma_graph_create_edge":
                 case "pneuma_graph_update_edge":
                 case "pneuma_graph_delete_edge":
+                case "pneuma_graph_merge_nodes":
+                case "pneuma_entity_resolutions_list":
+                case "pneuma_entity_resolution_decide":
                 case "pneuma_graph_list_edits":
                 case "pneuma_graph_revert_edit":
                 case "pneuma_verify_sources":
@@ -398,6 +408,69 @@ namespace Pneuma.Server.Mcp
             if (subjectId == null) return null;
             if (!await GateAsync(ctx, rc, id, ResourceTypeEnum.GraphNode, OperationTypeEnum.Delete, subjectId, token).ConfigureAwait(false)) return null;
             return await _Curation.DeleteEdgeAsync(Actor(ctx, rc), edgeId, Bool(arguments, "suppress", true), Optional(arguments, "reason"), token).ConfigureAwait(false);
+        }
+
+        private async Task<object?> MergeNodesAsync(HttpContextBase ctx, RequestContext rc, object? id, JsonElement arguments, CancellationToken token)
+        {
+            string? nodeId = await RequiredAsync(ctx, id, arguments, "nodeId").ConfigureAwait(false);
+            if (nodeId == null) return null;
+            string? intoNodeId = await RequiredAsync(ctx, id, arguments, "intoNodeId").ConfigureAwait(false);
+            if (intoNodeId == null) return null;
+            string? subjectId = await NodeSubjectAsync(ctx, rc, id, nodeId, token).ConfigureAwait(false);
+            if (subjectId == null) return null;
+            if (!await GateAsync(ctx, rc, id, ResourceTypeEnum.GraphNode, OperationTypeEnum.Delete, subjectId, token).ConfigureAwait(false)) return null;
+            return await _Curation.MergeNodesAsync(Actor(ctx, rc), nodeId, new GraphNodeMergeRequest { IntoNodeId = intoNodeId, Reason = Optional(arguments, "reason") }, token).ConfigureAwait(false);
+        }
+
+        private async Task<object?> ListResolutionsAsync(HttpContextBase ctx, RequestContext rc, object? id, JsonElement arguments, CancellationToken token)
+        {
+            string? subjectId = await SubjectAsync(ctx, rc, id, arguments, token).ConfigureAwait(false);
+            if (subjectId == null) return null;
+            if (!await GateAsync(ctx, rc, id, ResourceTypeEnum.GraphNode, OperationTypeEnum.Read, subjectId, token).ConfigureAwait(false)) return null;
+            EntityResolutionDecisionEnum? decision = EntityResolutionDecisionEnum.Review;
+            string? raw = Optional(arguments, "decision");
+            if (raw != null)
+            {
+                if (String.Equals(raw, "all", StringComparison.OrdinalIgnoreCase)) decision = null;
+                else if (Enum.TryParse<EntityResolutionDecisionEnum>(raw, true, out EntityResolutionDecisionEnum parsed) && Enum.IsDefined(typeof(EntityResolutionDecisionEnum), parsed)) decision = parsed;
+                else
+                {
+                    await McpJsonRpc.SendErrorAsync(ctx, id, -32602, "Invalid params: decision must be Review, Merged, Distinct, or all.").ConfigureAwait(false);
+                    return null;
+                }
+            }
+            int skip = Math.Max(0, McpJsonRpc.GetIntArgument(arguments, "skip", 0));
+            int max = Math.Clamp(McpJsonRpc.GetIntArgument(arguments, "maxResults", 25), 1, 1000);
+            List<EntityResolution> items = await _Db.EntityResolutions.EnumerateBySubjectAsync(rc.TenantId!, subjectId, decision, skip, max, token).ConfigureAwait(false);
+            long total = await _Db.EntityResolutions.CountBySubjectAsync(rc.TenantId!, subjectId, decision, token).ConfigureAwait(false);
+            long remaining = Math.Max(0, total - skip - items.Count);
+            return McpJsonRpc.BuildPage(max, skip, total, remaining, remaining == 0, items.Cast<object>().ToList());
+        }
+
+        private async Task<object?> DecideResolutionAsync(HttpContextBase ctx, RequestContext rc, object? id, JsonElement arguments, CancellationToken token)
+        {
+            string? resolutionId = await RequiredAsync(ctx, id, arguments, "resolutionId").ConfigureAwait(false);
+            if (resolutionId == null) return null;
+            string? decision = await RequiredAsync(ctx, id, arguments, "decision").ConfigureAwait(false);
+            if (decision == null) return null;
+            bool merge = String.Equals(decision, "merge", StringComparison.OrdinalIgnoreCase);
+            if (!merge && !String.Equals(decision, "distinct", StringComparison.OrdinalIgnoreCase))
+            {
+                await McpJsonRpc.SendErrorAsync(ctx, id, -32602, "Invalid params: decision must be merge or distinct.").ConfigureAwait(false);
+                return null;
+            }
+            EntityResolution? record = await _Db.EntityResolutions.ReadAsync(rc.TenantId!, resolutionId, token).ConfigureAwait(false);
+            if (record == null)
+            {
+                await McpJsonRpc.SendErrorAsync(ctx, id, -32004, "Entity resolution not found.").ConfigureAwait(false);
+                return null;
+            }
+            OperationTypeEnum op = merge ? OperationTypeEnum.Delete : OperationTypeEnum.Write;
+            if (!await GateAsync(ctx, rc, id, ResourceTypeEnum.GraphNode, op, record.SubjectId, token).ConfigureAwait(false)) return null;
+            string? reason = Optional(arguments, "reason");
+            return merge
+                ? await _Review.MergeAsync(Actor(ctx, rc), record.Id, reason, token).ConfigureAwait(false)
+                : await _Review.DistinctAsync(Actor(ctx, rc), record.Id, reason, token).ConfigureAwait(false);
         }
 
         private async Task<object?> ListEditsAsync(HttpContextBase ctx, RequestContext rc, object? id, JsonElement arguments, CancellationToken token)

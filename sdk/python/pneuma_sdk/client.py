@@ -1700,7 +1700,7 @@ class PneumaClient:
         """GET /v1.0/subjects/{id}/graph/edits: EnumerationResult of GraphEdit, newest first.
 
         GraphEdit: ``{"id", "tenantId", "subjectId", "entityKind": "Node" | "Edge", "entityId",
-        "operation": "Create" | "Update" | "Delete", "beforeJson", "afterJson", "reason", "userId",
+        "operation": "Create" | "Update" | "Delete" | "Merge", "beforeJson", "afterJson", "reason", "userId",
         "revertsEditId", "revertedByEditId", "createdUtc"}``.
         """
         params = {"entityId": entity_id, "maxResults": max_results, "skip": skip}
@@ -1728,6 +1728,57 @@ class PneumaClient:
     def delete_graph_suppression(self, suppression_id: str) -> None:
         """DELETE /v1.0/graph/suppressions/{id}: lift a suppression (204)."""
         return self._request("DELETE", f"/v1.0/graph/suppressions/{suppression_id}")
+
+    def merge_graph_node(self, node_id: str, into_node_id: str, reason: Optional[str] = None) -> Any:
+        """POST /v1.0/graph/nodes/{id}/merge -> the GraphEdit (operation ``Merge``).
+
+        Moves the node's edges, aliases and provenance onto ``into_node_id`` and deletes the node. The merge is
+        recorded as a graph edit and can be reverted.
+        """
+        body: Dict[str, Any] = {"intoNodeId": into_node_id}
+        if reason is not None:
+            body["reason"] = reason
+        return self._request("POST", f"/v1.0/graph/nodes/{node_id}/merge", json_body=body)
+
+    # ------------------------------------------------------------------
+    # Entity resolution
+    # ------------------------------------------------------------------
+
+    def list_entity_resolutions(
+        self,
+        subject_id: str,
+        decision: Optional[str] = None,
+        skip: Optional[int] = None,
+        max_results: Optional[int] = None,
+    ) -> Any:
+        """GET /v1.0/subjects/{id}/entity-resolutions: EnumerationResult of EntityResolution, newest first.
+
+        Pass ``decision="Review"`` for the review queue (``"Merged"`` and ``"Distinct"`` are the other values).
+        EntityResolution: ``{"id", "tenantId", "subjectId", "jobId", "nodeType", "candidateName", "normalizedName",
+        "createdNodeId", "matchedNodeId", "matchedNodeName", "score", "method": "Alias" | "Similarity" | "Model" | "Manual",
+        "decision": "Merged" | "Distinct" | "Review", "reason", "editId", "decidedByUserId", "decidedUtc", "createdUtc",
+        "lastUpdateUtc"}``.
+        """
+        params = {"decision": decision, "skip": skip, "maxResults": max_results}
+        return self._request("GET", f"/v1.0/subjects/{subject_id}/entity-resolutions", params=self._clean(params))
+
+    def get_entity_resolution(self, resolution_id: str) -> Any:
+        """GET /v1.0/entity-resolutions/{id} -> EntityResolution."""
+        return self._request("GET", f"/v1.0/entity-resolutions/{resolution_id}")
+
+    def merge_entity_resolution(self, resolution_id: str, reason: Optional[str] = None) -> Any:
+        """POST /v1.0/entity-resolutions/{id}/merge -> EntityResolution (decision ``Merged``): merge the candidate into the matched node."""
+        body: Dict[str, Any] = {}
+        if reason is not None:
+            body["reason"] = reason
+        return self._request("POST", f"/v1.0/entity-resolutions/{resolution_id}/merge", json_body=body)
+
+    def mark_entity_resolution_distinct(self, resolution_id: str, reason: Optional[str] = None) -> Any:
+        """POST /v1.0/entity-resolutions/{id}/distinct -> EntityResolution (decision ``Distinct``): keep the candidate as its own node."""
+        body: Dict[str, Any] = {}
+        if reason is not None:
+            body["reason"] = reason
+        return self._request("POST", f"/v1.0/entity-resolutions/{resolution_id}/distinct", json_body=body)
 
     # ------------------------------------------------------------------
     # Provenance

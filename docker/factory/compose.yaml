@@ -50,6 +50,31 @@ services:
       retries: 2
       start_period: 20s
 
+  # Download the seeded default models into the Ollama volume on start (a no-op once present). The image has no
+  # shell, so each model is its own one-shot container. Pneuma does not wait for these: a large first download
+  # only delays ingestion, and jobs that start before it finishes can be restarted.
+  ollama-pull-embedding:
+    container_name: 'pneuma-ollama-pull-embedding'
+    image: 'ollama/ollama:0.31.2'
+    command: ['pull', 'nomic-embed-text']
+    environment:
+      OLLAMA_HOST: 'http://ollama:11434'
+    restart: 'on-failure:5'
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  ollama-pull-completion:
+    container_name: 'pneuma-ollama-pull-completion'
+    image: 'ollama/ollama:0.31.2'
+    command: ['pull', 'qwen3.5:4b']
+    environment:
+      OLLAMA_HOST: 'http://ollama:11434'
+    restart: 'on-failure:5'
+    depends_on:
+      ollama:
+        condition: service_healthy
+
   # ------------------------------------------------------------------
   # Knowledge graph: LiteGraph + UI
   # ------------------------------------------------------------------

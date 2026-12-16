@@ -124,6 +124,18 @@
     {
       "key": "userToken",
       "value": ""
+    },
+    {
+      "key": "mergeNodeId",
+      "value": ""
+    },
+    {
+      "key": "intoNodeId",
+      "value": ""
+    },
+    {
+      "key": "entityResolutionId",
+      "value": ""
     }
   ],
   "auth": {
@@ -3570,6 +3582,64 @@
           ]
         },
         {
+          "name": "Merge node into another",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/graph/nodes/{{mergeNodeId}}/merge",
+            "description": "Merge node mergeNodeId (the source) into intoNodeId (the target): the source's relationships and provenance are re-pointed to the target (duplicates consolidated), its name, canonical name, and aliases become aliases of the target, and the source is deleted. Both nodes must be in the same subject (400 CrossSubject), different (400), and not system nodes (409 SystemNode). Returns the graph edit (operation Merge), which can be reverted. Needs GraphNode Delete. Set mergeNodeId and intoNodeId to two nodes of the subject first.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"intoNodeId\": \"{{intoNodeId}}\",\n  \"reason\": \"Same person\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/v1.0/graph/nodes/{{mergeNodeId}}/merge",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"intoNodeId\": \"{{intoNodeId}}\",\n  \"reason\": \"Same person\"\n}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"gedit_3Hn8Pz5Kd1Wq\",\n  \"tenantId\": \"ten_8d2kq0w1zr5x\",\n  \"subjectId\": \"sub_4m9p2n7c1t0a\",\n  \"entityKind\": \"Node\",\n  \"entityId\": \"7b1e4c9a-2d6f-4a83-9e10-5c8f3b2a7d61\",\n  \"operation\": \"Merge\",\n  \"beforeJson\": \"{\\\"source\\\": {\\\"id\\\": \\\"7b1e4c9a-2d6f-4a83-9e10-5c8f3b2a7d61\\\", \\\"nodeType\\\": \\\"Person\\\", \\\"name\\\": \\\"A. Lovelace\\\"}, \\\"target\\\": {\\\"id\\\": \\\"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\\\", \\\"nodeType\\\": \\\"Person\\\", \\\"name\\\": \\\"Ada Lovelace\\\"}}\",\n  \"afterJson\": \"{\\\"id\\\": \\\"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\\\", \\\"nodeType\\\": \\\"Person\\\", \\\"name\\\": \\\"Ada Lovelace\\\", \\\"aliases\\\": [\\\"A. Lovelace\\\"]}\",\n  \"reason\": \"Same person\",\n  \"userId\": \"usr_2b7x9k3m1q8d\",\n  \"revertsEditId\": null,\n  \"revertedByEditId\": null,\n  \"createdUtc\": \"2026-12-14T18:22:05.114Z\"\n}"
+            }
+          ]
+        },
+        {
           "name": "Create graph node (negative: reserved tag)",
           "request": {
             "method": "POST",
@@ -3740,6 +3810,206 @@
                 }
               ],
               "body": "{\n  \"error\": \"Forbidden\",\n  \"message\": \"Not permitted.\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Entity resolution",
+      "description": "Ingestion resolves each candidate node against the subject's existing entities (alias, name similarity, or a model judgment). Confident matches are merged; close matches it cannot decide on are queued with decision Review for a curator to merge or mark distinct. Every decision is recorded and audited. Uses the graph curation permissions.",
+      "item": [
+        {
+          "name": "List entity resolutions (review queue)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/entity-resolutions?decision=Review&skip=0&maxResults=100",
+            "description": "The subject's entity-resolution decisions, newest first. decision filters to Merged, Distinct, or Review (omit for all); Review is the curator queue. Needs GraphNode Read. Saves entityResolutionId."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+                  "var data = pm.response.json();",
+                  "if (data.objects.length > 0) { pm.collectionVariables.set('entityResolutionId', data.objects[0].id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/entity-resolutions?decision=Review&skip=0&maxResults=100"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"maxResults\": 100,\n  \"skip\": 0,\n  \"totalRecords\": 1,\n  \"recordsRemaining\": 0,\n  \"endOfResults\": true,\n  \"objects\": [\n    {\n      \"id\": \"eres_6Kp2Wd9Rm4Tx\",\n      \"tenantId\": \"ten_8d2kq0w1zr5x\",\n      \"subjectId\": \"sub_4m9p2n7c1t0a\",\n      \"jobId\": \"job_3Xr8Mf1Qz6Lc\",\n      \"nodeType\": \"Person\",\n      \"candidateName\": \"A. Lovelace\",\n      \"normalizedName\": \"a lovelace\",\n      \"createdNodeId\": \"7b1e4c9a-2d6f-4a83-9e10-5c8f3b2a7d61\",\n      \"matchedNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n      \"matchedNodeName\": \"Ada Lovelace\",\n      \"score\": 0.82,\n      \"method\": \"Similarity\",\n      \"decision\": \"Review\",\n      \"reason\": null,\n      \"editId\": null,\n      \"decidedByUserId\": null,\n      \"decidedUtc\": null,\n      \"createdUtc\": \"2026-12-14T18:22:05.114Z\",\n      \"lastUpdateUtc\": \"2026-12-14T18:22:05.114Z\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get entity resolution",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/entity-resolutions/{{entityResolutionId}}",
+            "description": "One entity resolution: the candidate, the node created for it, the existing node it matched, the score and method, and the decision. Needs GraphNode Read."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/entity-resolutions/{{entityResolutionId}}"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"eres_6Kp2Wd9Rm4Tx\",\n  \"tenantId\": \"ten_8d2kq0w1zr5x\",\n  \"subjectId\": \"sub_4m9p2n7c1t0a\",\n  \"jobId\": \"job_3Xr8Mf1Qz6Lc\",\n  \"nodeType\": \"Person\",\n  \"candidateName\": \"A. Lovelace\",\n  \"normalizedName\": \"a lovelace\",\n  \"createdNodeId\": \"7b1e4c9a-2d6f-4a83-9e10-5c8f3b2a7d61\",\n  \"matchedNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n  \"matchedNodeName\": \"Ada Lovelace\",\n  \"score\": 0.82,\n  \"method\": \"Similarity\",\n  \"decision\": \"Review\",\n  \"reason\": null,\n  \"editId\": null,\n  \"decidedByUserId\": null,\n  \"decidedUtc\": null,\n  \"createdUtc\": \"2026-12-14T18:22:05.114Z\",\n  \"lastUpdateUtc\": \"2026-12-14T18:22:05.114Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Merge (resolve review)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/entity-resolutions/{{entityResolutionId}}/merge",
+            "description": "Resolve a queued row by merging the node created for the candidate into the matched node (as 'Merge node into another'). The row becomes decision Merged, method Manual, and records the merge edit. 409 NotPending when the row is not under Review; 409 Gone when the created node no longer exists. Needs GraphNode Delete. Run this or 'Mark distinct', not both.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Same person\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/v1.0/entity-resolutions/{{entityResolutionId}}/merge",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Same person\"\n}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"eres_6Kp2Wd9Rm4Tx\",\n  \"tenantId\": \"ten_8d2kq0w1zr5x\",\n  \"subjectId\": \"sub_4m9p2n7c1t0a\",\n  \"jobId\": \"job_3Xr8Mf1Qz6Lc\",\n  \"nodeType\": \"Person\",\n  \"candidateName\": \"A. Lovelace\",\n  \"normalizedName\": \"a lovelace\",\n  \"createdNodeId\": \"7b1e4c9a-2d6f-4a83-9e10-5c8f3b2a7d61\",\n  \"matchedNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n  \"matchedNodeName\": \"Ada Lovelace\",\n  \"score\": 0.82,\n  \"method\": \"Manual\",\n  \"decision\": \"Merged\",\n  \"reason\": \"Same person\",\n  \"editId\": \"gedit_3Hn8Pz5Kd1Wq\",\n  \"decidedByUserId\": \"usr_2b7x9k3m1q8d\",\n  \"decidedUtc\": \"2026-12-15T09:41:17.502Z\",\n  \"createdUtc\": \"2026-12-14T18:22:05.114Z\",\n  \"lastUpdateUtc\": \"2026-12-15T09:41:17.502Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Mark distinct",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/entity-resolutions/{{entityResolutionId}}/distinct",
+            "description": "Resolve a queued row by keeping the candidate as its own node. The row becomes decision Distinct, method Manual. 409 NotPending when the row is not under Review (for example after 'Merge (resolve review)'). Needs GraphNode Write.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Different people\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/v1.0/entity-resolutions/{{entityResolutionId}}/distinct",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Different people\"\n}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"eres_6Kp2Wd9Rm4Tx\",\n  \"tenantId\": \"ten_8d2kq0w1zr5x\",\n  \"subjectId\": \"sub_4m9p2n7c1t0a\",\n  \"jobId\": \"job_3Xr8Mf1Qz6Lc\",\n  \"nodeType\": \"Person\",\n  \"candidateName\": \"A. Lovelace\",\n  \"normalizedName\": \"a lovelace\",\n  \"createdNodeId\": \"7b1e4c9a-2d6f-4a83-9e10-5c8f3b2a7d61\",\n  \"matchedNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n  \"matchedNodeName\": \"Ada Lovelace\",\n  \"score\": 0.82,\n  \"method\": \"Manual\",\n  \"decision\": \"Distinct\",\n  \"reason\": \"Different people\",\n  \"editId\": null,\n  \"decidedByUserId\": \"usr_2b7x9k3m1q8d\",\n  \"decidedUtc\": \"2026-12-15T09:41:17.502Z\",\n  \"createdUtc\": \"2026-12-14T18:22:05.114Z\",\n  \"lastUpdateUtc\": \"2026-12-15T09:41:17.502Z\"\n}"
             }
           ]
         }

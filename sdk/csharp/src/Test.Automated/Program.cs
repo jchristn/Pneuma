@@ -396,6 +396,48 @@ namespace Test.Automated
                         handler.ResponseStatus = HttpStatusCode.OK;
                     }).ConfigureAwait(false);
 
+                    await Step("Offline: node merge and entity resolution review queue", async () =>
+                    {
+                        handler.ResponseBody = "{\"id\":\"gedit_3\",\"entityKind\":\"Node\",\"entityId\":\"n2\",\"operation\":\"Merge\",\"reason\":\"same person\"}";
+                        GraphEdit merge = await client.MergeGraphNodeAsync("n2", "n1", "same person").ConfigureAwait(false);
+                        Expect(handler.Last.Method == "POST" && handler.Last.PathAndQuery == "/v1.0/graph/nodes/n2/merge", "merge node route " + handler.Last.PathAndQuery);
+                        Expect(handler.Last.Body == "{\"intoNodeId\":\"n1\",\"reason\":\"same person\"}", "merge node body " + handler.Last.Body);
+                        Expect(merge.Operation == GraphEditOperationEnum.Merge, "merge operation deserialized");
+
+                        await client.MergeGraphNodeAsync("n2", "n1").ConfigureAwait(false);
+                        Expect(handler.Last.Body == "{\"intoNodeId\":\"n1\"}", "merge node body omits null reason " + handler.Last.Body);
+
+                        string resolution = "{\"id\":\"eres_1\",\"tenantId\":\"ten_1\",\"subjectId\":\"sub_1\",\"jobId\":\"job_1\",\"nodeType\":\"Person\",\"candidateName\":\"A. Lovelace\",\"normalizedName\":\"a lovelace\",\"createdNodeId\":\"n2\",\"matchedNodeId\":\"n1\",\"matchedNodeName\":\"Ada Lovelace\",\"score\":0.82,\"method\":\"Similarity\",\"decision\":\"Review\",\"reason\":null,\"editId\":null,\"decidedByUserId\":null,\"decidedUtc\":null,\"createdUtc\":\"2026-12-01T00:00:00Z\",\"lastUpdateUtc\":\"2026-12-01T00:00:00Z\"}";
+                        handler.ResponseBody = "{\"success\":true,\"maxResults\":10,\"skip\":0,\"totalRecords\":1,\"recordsRemaining\":0,\"endOfResults\":true,\"objects\":[" + resolution + "]}";
+                        EnumerationResult<EntityResolution> queue = await client.ListEntityResolutionsAsync("sub_1", EntityResolutionDecisionEnum.Review, new EnumerationQuery { MaxResults = 10, Skip = 0 }).ConfigureAwait(false);
+                        Expect(handler.Last.Method == "GET" && handler.Last.PathAndQuery == "/v1.0/subjects/sub_1/entity-resolutions?maxResults=10&skip=0&decision=Review", "list resolutions path " + handler.Last.PathAndQuery);
+                        EntityResolution queued = queue.Objects[0];
+                        Expect(queued.Decision == EntityResolutionDecisionEnum.Review && queued.Method == EntityResolutionMethodEnum.Similarity, "resolution enums deserialized");
+                        Expect(queued.Score == 0.82 && queued.MatchedNodeName == "Ada Lovelace" && queued.CreatedNodeId == "n2" && !queued.DecidedUtc.HasValue && queued.EditId == null, "resolution fields deserialized");
+
+                        await client.ListEntityResolutionsAsync("sub_1").ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/subjects/sub_1/entity-resolutions", "list resolutions without filter " + handler.Last.PathAndQuery);
+
+                        handler.ResponseBody = resolution;
+                        await client.GetEntityResolutionAsync("eres_1").ConfigureAwait(false);
+                        Expect(handler.Last.Method == "GET" && handler.Last.PathAndQuery == "/v1.0/entity-resolutions/eres_1", "get resolution path");
+
+                        handler.ResponseBody = resolution.Replace("\"decision\":\"Review\"", "\"decision\":\"Merged\"").Replace("\"editId\":null", "\"editId\":\"gedit_4\"").Replace("\"decidedUtc\":null", "\"decidedUtc\":\"2026-12-02T00:00:00Z\"");
+                        EntityResolution merged = await client.MergeEntityResolutionAsync("eres_1", "confirmed").ConfigureAwait(false);
+                        Expect(handler.Last.Method == "POST" && handler.Last.PathAndQuery == "/v1.0/entity-resolutions/eres_1/merge" && handler.Last.Body == "{\"reason\":\"confirmed\"}", "merge resolution request " + handler.Last.Body);
+                        Expect(merged.Decision == EntityResolutionDecisionEnum.Merged && merged.EditId == "gedit_4" && merged.DecidedUtc.HasValue, "merged resolution deserialized");
+
+                        handler.ResponseBody = resolution.Replace("\"decision\":\"Review\"", "\"decision\":\"Distinct\"").Replace("\"method\":\"Similarity\"", "\"method\":\"Manual\"");
+                        EntityResolution distinct = await client.MarkEntityResolutionDistinctAsync("eres_1").ConfigureAwait(false);
+                        Expect(handler.Last.Method == "POST" && handler.Last.PathAndQuery == "/v1.0/entity-resolutions/eres_1/distinct" && handler.Last.Body == "{}", "distinct resolution request " + handler.Last.Body);
+                        Expect(distinct.Decision == EntityResolutionDecisionEnum.Distinct && distinct.Method == EntityResolutionMethodEnum.Manual, "distinct resolution deserialized");
+
+                        handler.ResponseBody = "{\"objects\":[{\"id\":\"job_1\",\"stage\":\"EntityResolution\"}]}";
+                        EnumerationResult<IngestionJob> jobs = await client.ListJobsAsync().ConfigureAwait(false);
+                        Expect(jobs.Objects[0].Stage == IngestionStageEnum.EntityResolution, "EntityResolution ingestion stage deserialized in job listing");
+                        Expect((int)IngestionStageEnum.EntityResolution == (int)IngestionStageEnum.OntologyCanonicalization + 1 && (int)IngestionStageEnum.GraphMerge == (int)IngestionStageEnum.EntityResolution + 1, "EntityResolution stage ordered between OntologyCanonicalization and GraphMerge");
+                    }).ConfigureAwait(false);
+
                     await Step("Offline: revert conflict surfaces as PneumaException 409", async () =>
                     {
                         handler.ResponseStatus = HttpStatusCode.Conflict;

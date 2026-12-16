@@ -32,7 +32,7 @@ namespace Pneuma.Server.Mcp
             {
                 platform = "Pneuma",
                 description = "Generalized knowledge-graph hydration platform.",
-                tools = new[] { "pneuma_capabilities", "pneuma_enumerate_subjects", "pneuma_get_subject", "pneuma_create_subject", "pneuma_update_subject", "pneuma_draft_subject", "pneuma_create_subject_from_draft", "pneuma_enumerate_jobs", "pneuma_get_job", "pneuma_ingestion_summary", "pneuma_enumerate_links", "pneuma_get_link", "pneuma_set_link_refresh", "pneuma_submit_content", "pneuma_enumerate_crawl_plans", "pneuma_get_crawl_plan", "pneuma_create_crawl_plan", "pneuma_update_crawl_plan", "pneuma_test_crawl_plan", "pneuma_preview_crawl_plan", "pneuma_start_crawl_plan", "pneuma_stop_crawl_plan", "pneuma_enumerate_crawl_operations", "pneuma_get_crawl_operation", "pneuma_enumerate_ontologies", "pneuma_get_ontology_version", "pneuma_get_subject_ontology", "pneuma_enumerate_ontology_violations", "pneuma_start_ontology_operation", "pneuma_get_ontology_operation", "pneuma_search", "pneuma_get_node", "pneuma_get_neighbors", "pneuma_query", "pneuma_get_history_turn", "pneuma_enumerate_threads", "pneuma_get_thread", "pneuma_delete_thread", "pneuma_enumerate_feedback", "pneuma_analytics", "pneuma_enumerate_eval_runs", "pneuma_get_eval_run", "pneuma_enumerate_eval_facts", "pneuma_create_eval_fact", "pneuma_delete_eval_fact", "pneuma_start_eval_run", "pneuma_cancel_eval_run", "pneuma_delete_eval_run", "pneuma_distinct_labels", "pneuma_distinct_tags", "pneuma_enumerate_request_history", "pneuma_get_request_history", "pneuma_request_history_summary", "pneuma_get_settings", "pneuma_enumerate_model_runner_health", "pneuma_get_model_runner_health", "pneuma_graph_search_nodes", "pneuma_graph_subgraph", "pneuma_graph_path", "pneuma_graph_node_provenance", "pneuma_graph_create_node", "pneuma_graph_update_node", "pneuma_graph_delete_node", "pneuma_graph_create_edge", "pneuma_graph_update_edge", "pneuma_graph_delete_edge", "pneuma_graph_list_edits", "pneuma_graph_revert_edit", "pneuma_verify_sources", "pneuma_verify_audit_chain" },
+                tools = new[] { "pneuma_capabilities", "pneuma_enumerate_subjects", "pneuma_get_subject", "pneuma_create_subject", "pneuma_update_subject", "pneuma_draft_subject", "pneuma_create_subject_from_draft", "pneuma_enumerate_jobs", "pneuma_get_job", "pneuma_ingestion_summary", "pneuma_enumerate_links", "pneuma_get_link", "pneuma_set_link_refresh", "pneuma_submit_content", "pneuma_enumerate_crawl_plans", "pneuma_get_crawl_plan", "pneuma_create_crawl_plan", "pneuma_update_crawl_plan", "pneuma_test_crawl_plan", "pneuma_preview_crawl_plan", "pneuma_start_crawl_plan", "pneuma_stop_crawl_plan", "pneuma_enumerate_crawl_operations", "pneuma_get_crawl_operation", "pneuma_enumerate_ontologies", "pneuma_get_ontology_version", "pneuma_get_subject_ontology", "pneuma_enumerate_ontology_violations", "pneuma_start_ontology_operation", "pneuma_get_ontology_operation", "pneuma_search", "pneuma_get_node", "pneuma_get_neighbors", "pneuma_query", "pneuma_get_history_turn", "pneuma_enumerate_threads", "pneuma_get_thread", "pneuma_delete_thread", "pneuma_enumerate_feedback", "pneuma_analytics", "pneuma_enumerate_eval_runs", "pneuma_get_eval_run", "pneuma_enumerate_eval_facts", "pneuma_create_eval_fact", "pneuma_delete_eval_fact", "pneuma_start_eval_run", "pneuma_cancel_eval_run", "pneuma_delete_eval_run", "pneuma_distinct_labels", "pneuma_distinct_tags", "pneuma_enumerate_request_history", "pneuma_get_request_history", "pneuma_request_history_summary", "pneuma_get_settings", "pneuma_enumerate_model_runner_health", "pneuma_get_model_runner_health", "pneuma_graph_search_nodes", "pneuma_graph_subgraph", "pneuma_graph_path", "pneuma_graph_node_provenance", "pneuma_graph_create_node", "pneuma_graph_update_node", "pneuma_graph_delete_node", "pneuma_graph_create_edge", "pneuma_graph_update_edge", "pneuma_graph_delete_edge", "pneuma_graph_merge_nodes", "pneuma_entity_resolutions_list", "pneuma_entity_resolution_decide", "pneuma_graph_list_edits", "pneuma_graph_revert_edit", "pneuma_verify_sources", "pneuma_verify_audit_chain" },
                 enumeration = "Collections are paged. Call an pneuma_enumerate_* tool with skip=0; the first result's totalRecords is the exact count. Advance skip by the page size and repeat until endOfResults is true (equivalently recordsRemaining reaches 0). Enumeration objects are small summaries — fetch a full object individually with the matching pneuma_get_* tool."
             };
         }
@@ -963,6 +963,55 @@ namespace Pneuma.Server.Mcp
                             reason = new { type = "string", description = "Why, for the edit history." }
                         },
                         required = new[] { "edgeId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_merge_nodes",
+                    description = "Merge a duplicate node into another node of the same subject: its relationships and provenance move to the remaining node, its names become aliases (so ingestion resolves them there), and it is deleted. Recorded as a Merge edit on the remaining node. Only merge what the user asked for.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            nodeId = new { type = "string", description = "The duplicate node to merge away (required)." },
+                            intoNodeId = new { type = "string", description = "The node that remains (required)." },
+                            reason = new { type = "string", description = "Why, for the edit history." }
+                        },
+                        required = new[] { "nodeId", "intoNodeId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_entity_resolutions_list",
+                    description = "List a subject's entity resolution outcomes, newest first: by default the review queue (possible duplicates ingestion created as new entities). Each names the extracted entity, the node it resembled, the score, and the model's reason. Paged.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            subjectId = new { type = "string", description = "Subject id (required)." },
+                            decision = new { type = "string", description = "Review (default), Merged, Distinct, or all." },
+                            skip = new { type = "integer", description = "Records to skip." },
+                            maxResults = new { type = "integer", description = "Page size (default 25)." }
+                        },
+                        required = new[] { "subjectId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_entity_resolution_decide",
+                    description = "Decide a queued entity resolution: merge (the new node is merged into the existing one) or distinct (both stay, and the pair is never suggested again). Only decide what the user asked for.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            resolutionId = new { type = "string", description = "Entity resolution id (required)." },
+                            decision = new { type = "string", description = "merge or distinct (required)." },
+                            reason = new { type = "string", description = "Why, for the history." }
+                        },
+                        required = new[] { "resolutionId", "decision" }
                     }
                 },
                 new

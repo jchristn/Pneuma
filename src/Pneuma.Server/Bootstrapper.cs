@@ -208,6 +208,9 @@ namespace Pneuma.Server
             processor.Resolver.CrawlSource = server.CrawlContent;
             // Ontology limits (violations recorded per job) come from the server's Ontology settings.
             processor.Ontology = settings.Ontology;
+
+            // Entity resolution thresholds and model use come from the server's EntityResolution settings.
+            processor.EntityResolution = settings.EntityResolution;
             IngestionWorkerService worker = new IngestionWorkerService(database, processor, settings.Ingestion, concurrency, logging);
 
             using (CancellationTokenSource shutdown = new CancellationTokenSource())

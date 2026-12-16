@@ -43,3 +43,15 @@ its details. Expanded nodes have a dashed ring and a − badge.
 System nodes (Source, Cell, Chunk, CommunitySummary) and structural edges are read-only: their details omit
 Edit, Delete, and Add relationship. There is no other client-side permission gate; the server enforces RBAC on
 the graph write endpoints and a refused write is shown as the form's error.
+
+## Entity resolution
+
+- The **Resolution** tab (`GraphResolutions`) lists the subject's entity-resolution records, the review queue
+  by default (filter by decision). A pair waiting for review is merged (**Merge**) or marked **Not the same**,
+  each behind a `GraphConfirm` with an optional reason; a merge marks the explorer's canvas stale.
+- **Merge into…** in a non-system node's More menu opens `GraphMergeModal`: pick the target with
+  `GraphNodePicker`, confirm, and the source leaves the canvas while the target is added or refreshed.
+- Alias tags (`aliases`, `alias.*`) are reserved. The node details show the display names from `aliases` as an
+  Aliases fact and leave the `alias.*` keys out of the managed-tags list (`nodeAliases`, `isAliasKey` in
+  `graphUtils.js`). The history describes a Merge edit by name (`mergeSummary`).
+

@@ -2074,6 +2074,68 @@ namespace Pneuma.Sdk
             return SendCoreAsync(HttpMethod.Delete, "/v1.0/graph/suppressions/" + Escape(id), null, token);
         }
 
+        /// <summary>
+        /// Merge a knowledge-graph node into another node. The source node's edges, aliases and provenance move to the
+        /// surviving node and the source node is deleted. The merge is recorded as a graph edit and can be reverted.
+        /// </summary>
+        /// <param name="id">Identifier of the node to merge away.</param>
+        /// <param name="intoNodeId">Identifier of the node that survives the merge.</param>
+        /// <param name="reason">Free-text reason recorded on the merge edit.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The merge edit (operation <see cref="GraphEditOperationEnum.Merge"/>).</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="intoNodeId"/> is null or empty.</exception>
+        public Task<GraphEdit> MergeGraphNodeAsync(string id, string intoNodeId, string? reason = null, CancellationToken token = default)
+        {
+            if (string.IsNullOrEmpty(intoNodeId)) throw new ArgumentNullException(nameof(intoNodeId));
+            GraphNodeMergeRequest request = new GraphNodeMergeRequest { IntoNodeId = intoNodeId, Reason = reason };
+            return SendAsync<GraphEdit>(HttpMethod.Post, "/v1.0/graph/nodes/" + Escape(id) + "/merge", request, token);
+        }
+
+        #endregion
+
+        #region Public-Methods-Entity-Resolution
+
+        /// <summary>List a subject's entity-resolution decisions, newest first.</summary>
+        /// <param name="subjectId">Subject identifier.</param>
+        /// <param name="decision">Only this decision (for example <see cref="EntityResolutionDecisionEnum.Review"/> for the review queue), or null.</param>
+        /// <param name="query">Optional paging (skip, maxResults).</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>A page of entity resolutions.</returns>
+        public Task<EnumerationResult<EntityResolution>> ListEntityResolutionsAsync(string subjectId, EntityResolutionDecisionEnum? decision = null, EnumerationQuery? query = null, CancellationToken token = default)
+        {
+            string path = AppendQuery("/v1.0/subjects/" + Escape(subjectId) + "/entity-resolutions" + (query?.ToQueryString() ?? string.Empty), "decision", decision?.ToString());
+            return SendAsync<EnumerationResult<EntityResolution>>(HttpMethod.Get, path, null, token);
+        }
+
+        /// <summary>Get an entity resolution.</summary>
+        /// <param name="id">Entity resolution identifier.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The entity resolution.</returns>
+        public Task<EntityResolution> GetEntityResolutionAsync(string id, CancellationToken token = default)
+        {
+            return SendAsync<EntityResolution>(HttpMethod.Get, "/v1.0/entity-resolutions/" + Escape(id), null, token);
+        }
+
+        /// <summary>Resolve a queued entity resolution by merging the candidate into the matched node.</summary>
+        /// <param name="id">Entity resolution identifier.</param>
+        /// <param name="reason">Free-text reason recorded on the decision.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The entity resolution (decision <see cref="EntityResolutionDecisionEnum.Merged"/>).</returns>
+        public Task<EntityResolution> MergeEntityResolutionAsync(string id, string? reason = null, CancellationToken token = default)
+        {
+            return SendAsync<EntityResolution>(HttpMethod.Post, "/v1.0/entity-resolutions/" + Escape(id) + "/merge", new EntityResolutionDecisionRequest { Reason = reason }, token);
+        }
+
+        /// <summary>Resolve a queued entity resolution by keeping the candidate as a distinct node.</summary>
+        /// <param name="id">Entity resolution identifier.</param>
+        /// <param name="reason">Free-text reason recorded on the decision.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The entity resolution (decision <see cref="EntityResolutionDecisionEnum.Distinct"/>).</returns>
+        public Task<EntityResolution> MarkEntityResolutionDistinctAsync(string id, string? reason = null, CancellationToken token = default)
+        {
+            return SendAsync<EntityResolution>(HttpMethod.Post, "/v1.0/entity-resolutions/" + Escape(id) + "/distinct", new EntityResolutionDecisionRequest { Reason = reason }, token);
+        }
+
         #endregion
 
         #region Public-Methods-Provenance

@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import GraphExplorer from './GraphExplorer';
 import GraphHistory from './GraphHistory';
+import GraphResolutions from './GraphResolutions';
 import GraphSuppressions from './GraphSuppressions';
 import ProvenanceVerify from './ProvenanceVerify';
 import './Graph.css';
 
-const TABS = ['explorer', 'history', 'suppressions', 'verify'];
+const TABS = ['explorer', 'history', 'suppressions', 'resolution', 'verify'];
 
 /**
  * A subject's graph workspace: one compact toolbar (the host's `toolbarStart`, typically the subject picker;
@@ -83,6 +84,13 @@ function GraphWorkspace({ subjectId, toolbarStart = null }) {
           )}
           {tab === 'suppressions' && (
             <GraphSuppressions subjectId={subjectId} refreshSignal={changeSignal} onLifted={() => setChangeSignal((n) => n + 1)} />
+          )}
+          {tab === 'resolution' && (
+            <GraphResolutions
+              subjectId={subjectId}
+              refreshSignal={changeSignal}
+              onChanged={(action) => { if (action === 'merge') setStaleSignal((n) => n + 1); setChangeSignal((n) => n + 1); }}
+            />
           )}
           {tab === 'verify' && <ProvenanceVerify subjectId={subjectId} />}
         </div>

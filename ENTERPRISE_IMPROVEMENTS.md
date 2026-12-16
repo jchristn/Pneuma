@@ -63,29 +63,30 @@ The table is ordered by Total, descending. Ties are broken by Simplicity.
 | 6 | E6 | Standard graph export and taxonomy import | metaphactory, eccenca (openness) | 8 | 6 | **14** | Done |
 | 7 | E7 | Ontology versioning and approval workflow | TopQuadrant EDG, Graphwise | 7 | 7 | **14** | Done |
 | 8 | E8 | OIDC single sign-on | eccenca (Keycloak), Sinequa, Onyx | 6 | 8 | **14** | |
-| 9 | E9 | Entity resolution beyond exact canonical match | Quantexa, Linkurious, Cognee | 5 | 9 | **14** | RI-S, ING-P15 |
+| 9 | E9 | Entity resolution beyond exact canonical match | Quantexa, Linkurious, Cognee | 5 | 9 | **14** | Done |
 | 10 | E10 | SQL database crawler (rows as documents) | eccenca, Palantir | 7 | 6 | **13** | ING-A19 |
 | 11 | E11 | Helm chart and Kubernetes packaging | Neo4j, Stardog, metaphactory | 6 | 7 | **13** | Done |
 | 12 | E12 | Confluence, Jira, and ServiceNow crawlers | Onyx, Sinequa | 6 | 7 | **13** | ING-A15 |
 | 13 | E13 | Tamper-evident provenance | Fluree | 7 | 5 | **12** | Done |
-| 14 | E14 | Query-time inference rules | Stardog, AllegroGraph | 6 | 6 | **12** | |
 | 15 | E15 | Temporal facts (valid time) | Graphiti | 5 | 7 | **12** | Done |
 | 16 | E16 | Interactive graph explorer | Hume, Linkurious, metaphactory | 5 | 7 | **12** | Done |
 | 17 | E17 | Declarative structured-to-graph mapping | eccenca, Palantir Pipeline Builder | 4 | 8 | **12** | |
-| 18 | E18 | Source permission mirroring | Onyx, Glean, Sinequa | 3 | 9 | **12** | |
 
 How to read the table:
 
 - **Status.** E2 to E7 are implemented; see `docs/ONTOLOGY.md` and the working record in `archive/ONTOLOGY_GOVERNANCE.md`.
-  E11, E13, E15, and E16 shipped in 0.2.0 (E16 with a graph editor as well as the explorer); see `TEMPORAL_FACTS.md` and
-  `archive/GRAPH_CURATION_PROVENANCE_KUBERNETES.md`, `docs/KUBERNETES.md`, and `REST_API.md`.
+  E9, E11, E13, E15, and E16 shipped in 0.2.0 (E16 with a graph editor as well as the explorer); see `TEMPORAL_FACTS.md`,
+  `ENTITY_RESOLUTION.md` and `docs/ENTITY_RESOLUTION.md`, `archive/GRAPH_CURATION_PROVENANCE_KUBERNETES.md`,
+  `docs/KUBERNETES.md`, and `REST_API.md`.
 - **Quick wins (E2 to E7).** Each is mostly self-contained, and together they answer the scan's governance criticism
   (ontology score 3.0). E2 and E7 reinforce each other: a classification is reproducible only if it records the
   ontology version that produced it.
 - **Enterprise blockers (E1, E8, E11).** These are the concrete reasons the scan gave for Pneuma's low scores on
   connectivity (3.0), operability (2.5), and deployment (capped at 4.0).
-- **Most valuable item in the lower half (E18).** Permission mirroring is expensive, but the scan names it the most
-  common production failure. Sequence it right after E1 and E8, which it depends on.
+- **Out of scope (E14, E18, E19, E20).** Query-time inference rules (E14) were dropped: the only real use, type
+  hierarchy and transitive containment, is covered by the ontology and by explicit edges. Source permission mirroring
+  (E18) was dropped because the graph is treated as a new data asset with its own access control (tenants, subjects,
+  and RBAC), not as a mirror of the source repositories' permissions. E19 and E20 were removed earlier.
 
 ## Conventions
 
@@ -104,8 +105,8 @@ Squirro among the tier-2 vendors ship a credible first-party M365 crawler.
 **Design.** A `SharePoint` crawl plan type on the existing crawl plan framework (see `docs/CRAWLING.md` and `archive/ADDING_CRAWLERS.md`). It
 authenticates with an Entra ID app registration (client credentials; the secret or certificate is write-only). It
 enumerates sites, drives, and folders through Microsoft Graph, and uses `driveItem` delta queries so each run fetches
-only changes since the last delta token. The version token is the item's `eTag`. It captures each item's permissions
-for E18 even before E18 enforces them. Teams channel files live in SharePoint document libraries and come with no
+only changes since the last delta token. The version token is the item's `eTag`. Source permissions are not carried
+into the graph; access is governed by Pneuma's own subjects and RBAC. Teams channel files live in SharePoint document libraries and come with no
 extra work; OneDrive is the same API against a user's drive. The connectivity test reports each layer: token
 acquisition, Graph reachability, site resolution, and drive read.
 
@@ -237,6 +238,20 @@ outright.
 **Tests.** Known alias variants merge. A near-match lands in the queue. A "not the same" decision suppresses the pair.
 Eight concurrent jobs that share an entity produce one node.
 
+**Status (0.2.0).** Done, as an explicit `EntityResolution` ingestion stage between ontology canonicalization and the
+graph merge; see `ENTITY_RESOLUTION.md` (plan and decisions) and `docs/ENTITY_RESOLUTION.md` (guide). As built:
+
+- Aliases are tags on the node (`aliases` for display, `alias.<normalized name>` for exact lookup) and are reserved, so
+  the editor cannot set them by hand.
+- Candidates come from normalized-string similarity (Jaro-Winkler plus initials and acronym matching, with a cap for
+  different generations or numbers) against the subject's nodes of the same type. **Embedding similarity is deferred**:
+  instead, pairs between the review and auto-merge thresholds go to the subject's completion model (prompt
+  `entity.resolve`), and only its unsure or low-confidence answers reach the review queue.
+- The review queue offers merge and "not the same"; a general `POST /v1.0/graph/nodes/{id}/merge` (revertible when
+  no duplicate relationships were folded) covers duplicates found by hand. **Split is deferred**: revert the merge.
+- Find-or-create is serialized per (tenant, subject, type, normalized name) by an in-process keyed lock, which holds
+  within one server process; replicas ingesting the same subject at once can still race (see the guide).
+
 ### E10. SQL database crawler (ING-A19)
 
 **Design.** A `Sql` crawl plan type: a connection string (write-only), a query, a key column, a version column (for
@@ -274,12 +289,6 @@ sources and walks the chain.
 buttons and MCP tools. Records are chained by a single sealer shortly after they are written rather than at insert,
 so concurrent writers cannot fork the chain.
 
-### E14. Query-time inference rules
-
-**Design.** Declarative rules attached to the ontology version: inverse edges (`CREATED_BY` ⇄ `CREATOR_OF`),
-transitive edges (`HAS_PART`), and a node-type hierarchy (`Organization` ⊃ `Company`). They are evaluated during graph
-traversal and neighbor expansion rather than materialized, so changing a rule needs no reprocessing.
-
 ### E15. Temporal facts (valid time)
 
 **Why.** Graphiti's bitemporal model is, in the scan's words, "the most differentiated thing in this document". It
@@ -307,26 +316,14 @@ that keep ingestion from re-asserting deleted facts.
 a SQL crawl plan (E10) without an LLM, so structured data enters the graph deterministically and shares entity
 resolution (E9) with extracted entities.
 
-### E18. Source permission mirroring
-
-**Why.** The scan calls this the most common production failure in the category and the hardest thing to retrofit.
-
-**Design.** Crawlers capture each object's ACL: users and groups from SharePoint (E1), and share ACLs from CIFS where
-available. Principals are stored as tags on Source nodes and chunks (`aclPrincipals`). Retrieval adds a tag filter
-for the requesting user's principals, resolved from the identity provider (E8) and cached briefly. Graph routes hide
-nodes whose only provenance the user cannot read. Admin and tenant-admin bypasses are audited as they are today. An
-object with no captured ACL stays visible to the tenant, with a per-plan switch to deny instead.
-
-**Depends on.** E1 and E8.
-
 ## Sequencing
 
 1. **Governance quick wins:** E7, then E2 (which keys on the ontology version), E4, E3, and E6. These are mostly local
    changes, and they answer the scan's main technical criticism.
-2. **Enterprise access:** E8, then E1, then E18 (which depends on both), and E11 alongside them.
+2. **Enterprise access:** E8, then E1, and E11 alongside them.
 3. **Graph quality:** E5 (after E6 provides taxonomy import) and E9.
 4. **Structured data and more sources:** E10, E17, and E12.
-5. **Differentiators as demand appears:** E15, E16, E14, and E13.
+5. **Differentiators as demand appears:** E15, E16, and E13.
 
 ## Checklist
 
@@ -342,13 +339,11 @@ Tick an item when its server, dashboard, SDK, MCP, Postman, documentation, and t
 | ☑ | E6 | Standard graph export and taxonomy import |
 | ☑ | E7 | Ontology versioning and approval |
 | ☐ | E8 | OIDC single sign-on |
-| ☐ | E9 | Entity resolution |
+| ☑ | E9 | Entity resolution |
 | ☐ | E10 | SQL database crawler |
 | ☑ | E11 | Helm chart and Kubernetes packaging |
 | ☐ | E12 | Confluence, Jira, and ServiceNow crawlers |
 | ☑ | E13 | Tamper-evident provenance |
-| ☐ | E14 | Query-time inference rules |
 | ☑ | E15 | Temporal facts |
 | ☑ | E16 | Interactive graph explorer |
 | ☐ | E17 | Declarative structured-to-graph mapping |
-| ☐ | E18 | Source permission mirroring |

@@ -176,6 +176,22 @@ await client.revertGraphEdit(edits.objects[0].id, 'Deleted the wrong node');
 
 // Suppressions can be listed and lifted.
 const { objects: suppressions } = await client.listGraphSuppressions(subjectId);
+
+// Merge a duplicate into the surviving node (edges, aliases and provenance move over); returns a 'Merge' edit.
+await client.mergeGraphNode(duplicate.id, node.id, 'Same person');
+```
+
+### Entity resolution review queue
+
+Ingestion resolves candidate nodes against existing entities. Close matches it cannot decide on are queued with
+decision `Review`; a curator merges them or marks them distinct.
+
+```js
+const queue = await client.listEntityResolutions(subjectId, { decision: 'Review', maxResults: 20 });
+for (const r of queue.objects) console.log(r.candidateName, '~', r.matchedNodeName, r.score, r.method);
+
+await client.mergeEntityResolution(queue.objects[0].id, 'Same person');
+await client.markEntityResolutionDistinct(queue.objects[1].id, 'Different people');
 ```
 
 ### Provenance
@@ -334,6 +350,11 @@ await client.setSubjectOntology(subjectId, draft.id);
 - `createGraphEdge({ fromNodeId, toNodeId, edgeType, confidence?, tags?, reason? })`, `updateGraphEdge(id, update)`, `deleteGraphEdge(id, { suppress?, reason? }?)`
 - `listGraphEdits(subjectId, { entityId?, skip?, maxResults? }?)`, `getGraphEdit(id)`, `revertGraphEdit(id, reason?)`
 - `listGraphSuppressions(subjectId, options?)`, `deleteGraphSuppression(id)`
+- `mergeGraphNode(nodeId, intoNodeId, reason?)`
+
+### Entity resolution
+- `listEntityResolutions(subjectId, { decision?, skip?, maxResults? }?)` (`decision`: `Merged`, `Distinct`, or `Review`), `getEntityResolution(id)`
+- `mergeEntityResolution(id, reason?)`, `markEntityResolutionDistinct(id, reason?)`
 
 ### Provenance
 - `verifySubjectProvenance(subjectId, { skip?, maxResults? }?)`

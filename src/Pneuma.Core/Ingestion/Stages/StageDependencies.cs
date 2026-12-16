@@ -3,6 +3,7 @@ namespace Pneuma.Core.Ingestion.Stages
     using System;
     using Pneuma.Core.Caching;
     using Pneuma.Core.Database;
+    using Pneuma.Core.Graph.Resolution;
     using Pneuma.Core.Ingestion.Pipeline;
     using Pneuma.Core.Integrations;
     using Pneuma.Core.Integrations.Abstractions;
@@ -81,11 +82,25 @@ namespace Pneuma.Core.Ingestion.Stages
             set { _Ontology = value ?? new OntologySettings(); }
         }
 
+        /// <summary>Entity resolution settings. Defaults when the host does not set them.</summary>
+        public EntityResolutionSettings EntityResolution
+        {
+            get { return _EntityResolution; }
+            set { _EntityResolution = value ?? new EntityResolutionSettings(); }
+        }
+
+        /// <summary>
+        /// The judge asked about pairs in the entity resolution review band, replacing the subject's model (tests set a fake).
+        /// Null asks the subject's completion model.
+        /// </summary>
+        public IEntityJudge? EntityJudge { get; set; } = null;
+
         #endregion
 
         #region Private-Members
 
         private OntologySettings _Ontology = new OntologySettings();
+        private EntityResolutionSettings _EntityResolution = new EntityResolutionSettings();
 
         #endregion
 

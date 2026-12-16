@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Offline tests for the graph explorer, graph curation, provenance, audit verification, and health probe methods.
+ * Offline tests for the graph explorer, graph curation, entity resolution, provenance, audit verification, and health probe methods.
  * A loopback HTTP server records what the SDK sends and answers with canned JSON, so no Pneuma server is needed.
  *
  * Usage: node test/graph.test.mjs
@@ -150,6 +150,47 @@ await step('graph edits and suppressions', async () => {
     assert.equal(await client.deleteGraphSuppression('gsup_1'), null);
     assert.equal(recorded.at(-1).method, 'DELETE');
     assert.equal(recorded.at(-1).path, '/v1.0/graph/suppressions/gsup_1');
+});
+
+await step('node merge and entity resolution review queue', async () => {
+    respond({ id: 'gedit_4', entityId: 'n2', operation: 'Merge' });
+    const merge = await client.mergeGraphNode('n2', 'n1', 'same person');
+    assert.equal(recorded.at(-1).method, 'POST');
+    assert.equal(recorded.at(-1).path, '/v1.0/graph/nodes/n2/merge');
+    assert.deepEqual(recorded.at(-1).body, { intoNodeId: 'n1', reason: 'same person' });
+    assert.equal(merge.operation, 'Merge');
+    await client.mergeGraphNode('n2', 'n1');
+    assert.deepEqual(recorded.at(-1).body, { intoNodeId: 'n1' });
+
+    const resolution = { id: 'eres_1', subjectId: 'sub_1', nodeType: 'Person', candidateName: 'A. Lovelace', matchedNodeId: 'n1', score: 0.82, method: 'Similarity', decision: 'Review', decidedUtc: null };
+    respond({ objects: [resolution], totalRecords: 1, endOfResults: true });
+    const queue = await client.listEntityResolutions('sub_1', { decision: 'Review', skip: 0, maxResults: 10 });
+    assert.equal(recorded.at(-1).method, 'GET');
+    assert.equal(recorded.at(-1).path, '/v1.0/subjects/sub_1/entity-resolutions');
+    assert.equal(recorded.at(-1).query.get('decision'), 'Review');
+    assert.equal(recorded.at(-1).query.get('skip'), '0');
+    assert.equal(recorded.at(-1).query.get('maxResults'), '10');
+    assert.equal(queue.objects[0].score, 0.82);
+    await client.listEntityResolutions('sub_1');
+    assert.equal(recorded.at(-1).query.has('decision'), false);
+
+    respond(resolution);
+    await client.getEntityResolution('eres_1');
+    assert.equal(recorded.at(-1).method, 'GET');
+    assert.equal(recorded.at(-1).path, '/v1.0/entity-resolutions/eres_1');
+
+    respond({ ...resolution, decision: 'Merged', editId: 'gedit_5' });
+    const merged = await client.mergeEntityResolution('eres_1', 'confirmed');
+    assert.equal(recorded.at(-1).method, 'POST');
+    assert.equal(recorded.at(-1).path, '/v1.0/entity-resolutions/eres_1/merge');
+    assert.deepEqual(recorded.at(-1).body, { reason: 'confirmed' });
+    assert.equal(merged.decision, 'Merged');
+
+    respond({ ...resolution, decision: 'Distinct' });
+    const distinct = await client.markEntityResolutionDistinct('eres_1');
+    assert.equal(recorded.at(-1).path, '/v1.0/entity-resolutions/eres_1/distinct');
+    assert.deepEqual(recorded.at(-1).body, {});
+    assert.equal(distinct.decision, 'Distinct');
 });
 
 await step('revert conflict throws PneumaError 409', async () => {

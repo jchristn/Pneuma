@@ -5,6 +5,7 @@ namespace Pneuma.Core.Database
     using System.Threading;
     using System.Threading.Tasks;
     using Pneuma.Core.Enums;
+    using Pneuma.Core.Graph.Resolution;
     using Pneuma.Core.Ingestion.Enums;
     using Pneuma.Core.Ingestion.Models;
     using Pneuma.Core.Integrations;
@@ -62,7 +63,7 @@ namespace Pneuma.Core.Database
 
             string baseUrl = String.IsNullOrWhiteSpace(options.OllamaBaseUrl) ? "http://127.0.0.1:11434" : options.OllamaBaseUrl.TrimEnd('/');
             await SeedModelRunnerAsync(db, "nomic-embed-text", ModelCapabilityEnum.Embedding, baseUrl, token).ConfigureAwait(false);
-            await SeedModelRunnerAsync(db, "gemma3:4b", ModelCapabilityEnum.Completion, baseUrl, token).ConfigureAwait(false);
+            await SeedModelRunnerAsync(db, "qwen3.5:4b", ModelCapabilityEnum.Completion, baseUrl, token).ConfigureAwait(false);
         }
 
         private static async Task SeedModelRunnerAsync(DatabaseDriverBase db, string model, ModelCapabilityEnum capability, string baseUrl, CancellationToken token)
@@ -294,6 +295,9 @@ namespace Pneuma.Core.Database
                 "object: {\"verdict\":\"Pass|Partial|Fail\",\"score\":0-10,\"reason\":\"one sentence\",\"failureMode\":\"" +
                 "missing_evidence|hallucination|incomplete|wrong|none\"}. Pass = fully correct; Partial = partially " +
                 "correct or incomplete; Fail = incorrect or unsupported.", token).ConfigureAwait(false);
+
+            await SeedPromptAsync(db, ModelEntityJudge.PromptKey, "Entity Resolution",
+                ModelEntityJudge.DefaultPrompt, token).ConfigureAwait(false);
 
             // Self-heal still-default prompts on existing deployments (e.g. the local docker Postgres volume, which
             // is seeded once and never re-seeded): if an unedited default is still stored — recognized by its opening

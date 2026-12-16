@@ -1,6 +1,7 @@
 namespace Pneuma.Core.Ingestion.Graph
 {
     using System;
+    using System.Text.Json.Serialization;
 
     /// <summary>
     /// A node in a model-produced candidate subgraph, before merge into the live graph.
@@ -32,6 +33,13 @@ namespace Pneuma.Core.Ingestion.Graph
 
         /// <summary>Model confidence (0..1).</summary>
         public double Confidence { get; set; } = 0.5;
+
+        /// <summary>
+        /// The existing node entity resolution matched this candidate to (by alias, name similarity, or the model), or null.
+        /// The graph merge uses it instead of the canonical-name lookup. Not part of the classifier's output.
+        /// </summary>
+        [JsonIgnore]
+        public string? ResolvedNodeId { get; set; } = null;
 
         #endregion
     }

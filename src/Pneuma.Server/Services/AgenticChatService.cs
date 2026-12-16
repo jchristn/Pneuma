@@ -254,7 +254,7 @@ namespace Pneuma.Server.Services
                         Messages = messages,
                         Tools = tools,
                         ToolChoice = "auto",
-                        Options = new CompletionOptions { Temperature = 0.2, MaxTokens = 1024 }
+                        Options = new CompletionOptions { Temperature = 0.2, MaxTokens = 1024, ReasoningEffort = ModelClientFactory.ThinkingFor(runner, thinkingEnabled) }
                     };
 
                     // On the final permitted iteration, force a text answer so the loop always terminates.

@@ -130,6 +130,9 @@ namespace Pneuma.Core
         /// <summary>Graph suppression identifier prefix.</summary>
         public const string GraphSuppressionPrefix = "gsup_";
 
+        /// <summary>Entity resolution record identifier prefix.</summary>
+        public const string EntityResolutionPrefix = "eres_";
+
         #endregion
 
         #region General

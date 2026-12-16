@@ -297,6 +297,18 @@ server:
       maxProposalSampleCells: 50
       maxDriftSampleSize: 25
       cacheRetentionDays: 90
+    # Entity resolution during ingestion (see docs/ENTITY_RESOLUTION.md): extracted entities that are not an exact
+    # name match are matched to existing nodes by alias and name similarity; at or above autoMergeThreshold they
+    # resolve, between reviewThreshold and autoMergeThreshold the subject's model is asked, below it they stay new.
+    entityResolution:
+      enabled: true
+      autoMergeThreshold: 0.95
+      reviewThreshold: 0.85
+      modelConfirmThreshold: 0.7
+      useModel: true
+      maxCandidates: 5
+      maxComparisonNodes: 5000
+      maxModelCallsPerJob: 25
 
 # ---------------------------------------------------------------------------------------------------------------
 # Dashboards (nginx serving the built SPA on port 80). The dashboards have no build-time API URL: the login
@@ -539,6 +551,10 @@ ollama:
     repository: ollama/ollama
     tag: "0.31.2"
     pullPolicy: IfNotPresent
+  # Models downloaded by a post-install/post-upgrade Job (the server's seeded defaults). Empty to skip.
+  models:
+    - nomic-embed-text
+    - qwen3.5:4b
   service:
     type: ClusterIP
     port: 11434

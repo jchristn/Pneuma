@@ -51,7 +51,8 @@ namespace Test.Shared
                     SubjectWizardSuite.Build(),
                     ProvenanceSuite.Build(),
                     GraphCurationSuite.Build(),
-                    TemporalFactsSuite.Build()
+                    TemporalFactsSuite.Build(),
+                    EntityResolutionSuite.Build()
                 };
                 if (!System.String.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable("PNEUMA_TEST_XAI_SIMULATION"))) suites.Add(PolyPromptSimulationSuite.Build());
                 return suites;

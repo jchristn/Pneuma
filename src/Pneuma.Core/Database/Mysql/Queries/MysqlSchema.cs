@@ -290,6 +290,10 @@ namespace Pneuma.Core.Database.Mysql.Queries
                     "ALTER TABLE audit ADD COLUMN sequence BIGINT NULL, ADD COLUMN previoushash VARCHAR(64) NULL, ADD COLUMN hash VARCHAR(64) NULL, ADD COLUMN sealedutc VARCHAR(32) NULL, ADD UNIQUE KEY idx_audit_sequence (sequence), ADD KEY idx_audit_unsealed (sequence, createdutc, id);",
                     "ALTER TABLE ingestionjobs ADD COLUMN sourcesha256 VARCHAR(64) NULL;"
                 }));
+                list.Add(new SchemaMigration(39, "Add entity resolution outcomes", new List<string>
+                {
+                    "CREATE TABLE IF NOT EXISTS entityresolutions (id VARCHAR(64) PRIMARY KEY, tenantid VARCHAR(64) NOT NULL, subjectid VARCHAR(64) NOT NULL, jobid VARCHAR(64), nodetype VARCHAR(256) NOT NULL, candidatename VARCHAR(512) NOT NULL, normalizedname VARCHAR(512) NOT NULL, creatednodeid VARCHAR(128), matchednodeid VARCHAR(128), matchednodename VARCHAR(512), score DOUBLE NOT NULL DEFAULT 0, method VARCHAR(16) NOT NULL, decision VARCHAR(16) NOT NULL, reason TEXT, editid VARCHAR(64), decidedbyuserid VARCHAR(64), decidedutc VARCHAR(32), createdutc VARCHAR(32) NOT NULL, lastupdateutc VARCHAR(32) NOT NULL, KEY idx_entityresolutions_subject (tenantid, subjectid, decision, createdutc), KEY idx_entityresolutions_job (tenantid, jobid));"
+                }));
                 return list;
             }
         }

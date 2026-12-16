@@ -187,7 +187,7 @@ namespace Test.Benchmark
             Console.WriteLine("Pneuma benchmark harness (see benchmarks/README.md)");
             Console.WriteLine();
             Console.WriteLine("  retrieval --dataset <file> [--modes text,vector,hybrid] [--no-reference] [--profile full|lean] [--label x]");
-            Console.WriteLine("            [--embedding-model nomic-embed-text] [--inference-model gemma3:4b] [--chunk-max-tokens N] [--chunk-overlap N]");
+            Console.WriteLine("            [--embedding-model nomic-embed-text] [--inference-model qwen3.5:4b] [--chunk-max-tokens N] [--chunk-overlap N]");
             Console.WriteLine("            [--chunk-strategy S] [--index-summaries true|false] [--rerank none|llm|cross-encoder] [--rewrite true|false]");
             Console.WriteLine("            [--override-<setting> <value>] [--scope-suffix s] [--reingest] [--no-filter] [--concurrency N]");
             Console.WriteLine("  answer    --dataset <file> [--endpoint query|chat] [--judge-model m] [--faithfulness] [--repeat N] [--limit N]");

@@ -27,6 +27,8 @@ namespace Pneuma.Core.Ingestion.Enums
         Hydration,
         /// <summary>Normalize candidate node/edge types to the canonical ontology.</summary>
         OntologyCanonicalization,
+        /// <summary>Resolve extracted entities to existing nodes by alias, name similarity, and a model verdict.</summary>
+        EntityResolution,
         /// <summary>LiteGraph subgraph merge.</summary>
         GraphMerge,
         /// <summary>Merge re-asserted relationships (noisy-OR weight) and create new edges.</summary>

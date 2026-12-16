@@ -1376,7 +1376,7 @@ export class PneumaClient {
 
     /**
      * A subject's graph edits, newest first. GraphEdit: `{ id, tenantId, subjectId, entityKind: 'Node'|'Edge', entityId,
-     * operation: 'Create'|'Update'|'Delete', beforeJson, afterJson, reason, userId, revertsEditId, revertedByEditId, createdUtc }`.
+     * operation: 'Create'|'Update'|'Delete'|'Merge', beforeJson, afterJson, reason, userId, revertsEditId, revertedByEditId, createdUtc }`.
      * @param {string} subjectId @param {object} [options] `{ entityId, skip, maxResults }`
      * @returns {Promise<object>} EnumerationResult envelope; records are in `.objects`.
      */
@@ -1411,6 +1411,54 @@ export class PneumaClient {
     /** Lift a suppression (204). @param {string} id @returns {Promise<null>} */
     deleteGraphSuppression(id) {
         return this.request('DELETE', `/v1.0/graph/suppressions/${encodeURIComponent(id)}`);
+    }
+
+    /**
+     * Merge a node into another node: its edges, aliases and provenance move to `intoNodeId` and the node is deleted.
+     * Recorded as a revertible graph edit.
+     * @param {string} nodeId node to merge away @param {string} intoNodeId surviving node @param {string} [reason]
+     * @returns {Promise<object>} the GraphEdit (operation 'Merge')
+     */
+    mergeGraphNode(nodeId, intoNodeId, reason) {
+        const body = reason === undefined ? { intoNodeId } : { intoNodeId, reason };
+        return this.request('POST', `/v1.0/graph/nodes/${encodeURIComponent(nodeId)}/merge`, { body });
+    }
+
+    // ---- Entity resolution ----
+
+    /**
+     * A subject's entity-resolution decisions, newest first. Pass `decision: 'Review'` for the review queue.
+     * EntityResolution: `{ id, tenantId, subjectId, jobId, nodeType, candidateName, normalizedName, createdNodeId,
+     * matchedNodeId, matchedNodeName, score, method: 'Alias'|'Similarity'|'Model'|'Manual',
+     * decision: 'Merged'|'Distinct'|'Review', reason, editId, decidedByUserId, decidedUtc, createdUtc, lastUpdateUtc }`.
+     * @param {string} subjectId @param {object} [options] `{ decision, skip, maxResults }`
+     * @returns {Promise<object>} EnumerationResult envelope; records are in `.objects`.
+     */
+    listEntityResolutions(subjectId, options = {}) {
+        return this.request('GET', `/v1.0/subjects/${encodeURIComponent(subjectId)}/entity-resolutions`, { query: options });
+    }
+
+    /** One entity resolution. @param {string} id @returns {Promise<object>} EntityResolution */
+    getEntityResolution(id) {
+        return this.request('GET', `/v1.0/entity-resolutions/${encodeURIComponent(id)}`);
+    }
+
+    /**
+     * Resolve a queued entity resolution by merging the candidate into the matched node.
+     * @param {string} id @param {string} [reason]
+     * @returns {Promise<object>} the EntityResolution (decision 'Merged')
+     */
+    mergeEntityResolution(id, reason) {
+        return this.request('POST', `/v1.0/entity-resolutions/${encodeURIComponent(id)}/merge`, { body: reason === undefined ? {} : { reason } });
+    }
+
+    /**
+     * Resolve a queued entity resolution by keeping the candidate as a distinct node.
+     * @param {string} id @param {string} [reason]
+     * @returns {Promise<object>} the EntityResolution (decision 'Distinct')
+     */
+    markEntityResolutionDistinct(id, reason) {
+        return this.request('POST', `/v1.0/entity-resolutions/${encodeURIComponent(id)}/distinct`, { body: reason === undefined ? {} : { reason } });
     }
 
     // ---- Provenance ----

@@ -9,6 +9,7 @@ namespace Pneuma.Core.Ingestion.Pipeline
     using Pneuma.Core.Caching;
     using Pneuma.Core.Database;
     using Pneuma.Core.Enums;
+    using Pneuma.Core.Graph.Resolution;
     using Pneuma.Core.Ingestion.Configuration;
     using Pneuma.Core.Ingestion.Enums;
     using Pneuma.Core.Ingestion.Models;
@@ -46,6 +47,20 @@ namespace Pneuma.Core.Ingestion.Pipeline
         {
             get { return _Deps.Ontology; }
             set { _Deps.Ontology = value ?? new OntologySettings(); }
+        }
+
+        /// <summary>Entity resolution settings (thresholds, model use, limits). Defaults when the host does not set them.</summary>
+        public EntityResolutionSettings EntityResolution
+        {
+            get { return _Deps.EntityResolution; }
+            set { _Deps.EntityResolution = value ?? new EntityResolutionSettings(); }
+        }
+
+        /// <summary>The judge asked about uncertain entity pairs instead of the subject's model (tests set a fake), or null.</summary>
+        public IEntityJudge? EntityJudge
+        {
+            get { return _Deps.EntityJudge; }
+            set { _Deps.EntityJudge = value; }
         }
 
         #endregion
@@ -129,6 +144,7 @@ namespace Pneuma.Core.Ingestion.Pipeline
             _HydrationStages = new List<IStage>
             {
                 new OntologyCanonicalizationStage(_Deps),
+                new EntityResolutionStage(_Deps),
                 new GraphMergeStage(_Deps),
                 new RelationshipConsolidationStage(_Deps),
                 new SummarizationStage(_Deps),

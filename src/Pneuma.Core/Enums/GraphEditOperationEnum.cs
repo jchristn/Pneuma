@@ -11,6 +11,8 @@ namespace Pneuma.Core.Enums
         /// <summary>The element was changed.</summary>
         Update,
         /// <summary>The element was deleted.</summary>
-        Delete
+        Delete,
+        /// <summary>A node was merged into another: its relationships moved to the target and it was deleted.</summary>
+        Merge
     }
 }

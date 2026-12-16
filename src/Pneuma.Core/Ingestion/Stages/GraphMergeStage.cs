@@ -7,11 +7,13 @@ namespace Pneuma.Core.Ingestion.Stages
     using System.Threading;
     using System.Threading.Tasks;
     using Pneuma.Core.Graph;
+    using Pneuma.Core.Graph.Resolution;
     using Pneuma.Core.Ingestion.Enums;
     using Pneuma.Core.Ingestion.Graph;
     using Pneuma.Core.Ingestion.Models;
     using Pneuma.Core.Integrations.Abstractions;
     using Pneuma.Core.Integrations.Models;
+    using Pneuma.Core.Models;
     using Pneuma.Core.Observability;
 
     /// <summary>
@@ -82,9 +84,13 @@ namespace Pneuma.Core.Ingestion.Stages
             IngestionMetadata.ApplyUserGraphMetadata(source, job);
             GraphNode createdSource = await graph.CreateNodeAsync(source, token).ConfigureAwait(false);
 
-            context.Suppressions = await GraphSuppressionSet.LoadAsync(_Deps.Db, job.TenantId, job.SubjectId, token).ConfigureAwait(false);
-            SubgraphMerger merger = new SubgraphMerger(graph) { Suppressions = context.Suppressions };
+            if (context.Suppressions == null)
+            {
+                context.Suppressions = await GraphSuppressionSet.LoadAsync(_Deps.Db, job.TenantId, job.SubjectId, token).ConfigureAwait(false);
+            }
+            SubgraphMerger merger = new SubgraphMerger(graph) { Suppressions = context.Suppressions, UseAliases = _Deps.EntityResolution.Enabled };
             NodeMergeResult nodeMerge = await merger.MergeNodesAsync(subgraph, job.TenantId, job.SubjectId, createdSource.Id, job.Id, token).ConfigureAwait(false);
+            await RecordResolutionsAsync(context, nodeMerge, token).ConfigureAwait(false);
             MergeResult merge = new MergeResult
             {
                 NodeIds = nodeMerge.NodeIds,
@@ -136,6 +142,41 @@ namespace Pneuma.Core.Ingestion.Stages
         #endregion
 
         #region Private-Methods
+
+        /// <summary>
+        /// Store the entity resolution outcomes now that node ids are known: a queued or Distinct pair records the node created
+        /// for its candidate. Rows an earlier attempt of this job wrote (and no person has decided) are replaced. Best-effort.
+        /// </summary>
+        private async Task RecordResolutionsAsync(StageContext context, NodeMergeResult nodeMerge, CancellationToken token)
+        {
+            if (!_Deps.EntityResolution.Enabled) return;
+            IngestionJob job = context.Job;
+            try
+            {
+                await _Deps.Db.EntityResolutions.DeleteByJobAsync(job.TenantId, job.Id, true, token).ConfigureAwait(false);
+                foreach (PendingEntityResolution pending in context.EntityResolutions)
+                {
+                    EntityResolution record = pending.Record;
+                    if (pending.NeedsCreatedNode)
+                    {
+                        string? createdId;
+                        if (String.IsNullOrEmpty(pending.CandidateRef) || !nodeMerge.RefToId.TryGetValue(pending.CandidateRef, out createdId)) continue;
+                        // The merge found the matched node after all (another job named it meanwhile): nothing left to review.
+                        if (String.Equals(createdId, record.MatchedNodeId, StringComparison.Ordinal)) continue;
+                        record.CreatedNodeId = createdId;
+                    }
+                    record.CreatedUtc = DateTime.UtcNow;
+                    record.LastUpdateUtc = record.CreatedUtc;
+                    await _Deps.Db.EntityResolutions.CreateAsync(record, token).ConfigureAwait(false);
+                    PneumaMetrics.RecordEntityResolution(record.Method.ToString(), record.Decision.ToString());
+                }
+            }
+            catch (Exception e) when (!(e is OperationCanceledException))
+            {
+                _Deps.Logging.Warn("[GraphMergeStage] could not record entity resolution outcomes: " + e.Message);
+                context.AddWarning("Entity resolution outcomes could not be recorded (" + e.Message + "); the review queue may be incomplete.");
+            }
+        }
 
         private async Task<string> CreateCellNodeAsync(IngestionJob job, IGraphRepository graph, string sourceNodeId, string text, CancellationToken token)
         {

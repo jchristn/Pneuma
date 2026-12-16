@@ -34,7 +34,7 @@ the host.
 docker compose -f benchmarks/docker/compose.yaml up -d   # Postgres :25432, RecallDB :28600, LiteGraph :28701, DocumentAtom :28000, Less3 :28100
 benchmarks/start-bench-server.sh                         # Pneuma REST + /metrics :28080 (start-bench-server.bat on Windows)
 ollama pull nomic-embed-text                             # default embedding model (768-dim; Pneuma's seeded default)
-ollama pull gemma3:4b                                    # default inference model and judge (Pneuma's seeded default)
+ollama pull qwen3.5:4b                                   # default inference model and judge (Pneuma's seeded default)
 ```
 
 `docker compose -f benchmarks/docker/compose.yaml down -v` discards all benchmark data. The server's settings are
@@ -116,7 +116,7 @@ $B retrieval --dataset benchmarks/datasets/pneuma-live.json --chunk-max-tokens 5
 $B retrieval --dataset benchmarks/datasets/pneuma-live.json --index-summaries false
 
 # Answers, judged by a model called directly (never through Pneuma)
-$B answer --dataset benchmarks/datasets/pneuma-live.json --judge-model gemma3:4b --faithfulness --repeat 3
+$B answer --dataset benchmarks/datasets/pneuma-live.json --judge-model qwen3.5:4b --faithfulness --repeat 3
 $B answer --dataset benchmarks/datasets/pneuma-live.json --endpoint chat
 
 # Ingest fidelity, thematic answers, agents, load

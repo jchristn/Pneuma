@@ -16,10 +16,50 @@ export const RESERVED_TAG_KEYS = [
   'validFrom', 'validTo', 'observedUtc', 'supersededBy'
 ];
 
-const RESERVED_LOWER = new Set(RESERVED_TAG_KEYS.map((k) => k.toLowerCase()));
+// Entity-resolution aliases (R3): `aliases` holds a JSON array of the node's display names, and one
+// `alias.<normalized name>` tag per name. Both are managed by ingestion and merges.
+export const ALIASES_TAG_KEY = 'aliases';
+export const ALIAS_TAG_PREFIX = 'alias.';
+
+const RESERVED_LOWER = new Set([...RESERVED_TAG_KEYS, ALIASES_TAG_KEY].map((k) => k.toLowerCase()));
+
+// True for an `alias.<normalized name>` key (noise in the tag lists; the node's Aliases show the names).
+export function isAliasKey(key) {
+  return String(key || '').toLowerCase().startsWith(ALIAS_TAG_PREFIX);
+}
 
 export function isReservedTag(key) {
-  return RESERVED_LOWER.has(String(key || '').toLowerCase());
+  const lower = String(key || '').toLowerCase();
+  return RESERVED_LOWER.has(lower) || isAliasKey(lower);
+}
+
+// The display names in a node's `aliases` tag (a JSON array string): trimmed, non-empty, de-duplicated, and
+// without the node's own name. Anything that does not parse as an array gives [].
+export function nodeAliases(node) {
+  const direct = node?.tags?.[ALIASES_TAG_KEY];
+  let parsed = Array.isArray(direct) ? direct : null;
+  if (!parsed) {
+    const raw = tagValue(node?.tags, ALIASES_TAG_KEY);
+    if (!raw) return [];
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  const own = String(node?.name || '').trim().toLowerCase();
+  const seen = new Set();
+  const out = [];
+  for (const item of parsed) {
+    if (typeof item !== 'string') continue;
+    const name = item.trim();
+    const lower = name.toLowerCase();
+    if (!name || lower === own || seen.has(lower)) continue;
+    seen.add(lower);
+    out.push(name);
+  }
+  return out;
 }
 
 export function isSystemNode(node) {
@@ -133,6 +173,26 @@ export function parseSnapshot(value) {
   } catch {
     return value;
   }
+}
+
+// The names and counts of a Merge edit (M3): beforeJson { source, sourceEdges, target }, afterJson { target,
+// movedEdgeIds, consolidatedEdgeIds, droppedEdgeIds }. Null for any other operation. Names fall back to the
+// canonical name, then the id; snapshots that do not parse leave them ''.
+export function mergeSummary(edit) {
+  if (!edit || edit.operation !== 'Merge') return null;
+  const before = parseSnapshot(edit.beforeJson);
+  const after = parseSnapshot(edit.afterJson);
+  const b = before && typeof before === 'object' ? before : {};
+  const a = after && typeof after === 'object' ? after : {};
+  const nameOf = (n) => (n && typeof n === 'object' ? String(n.name || n.canonicalName || n.id || '') : '');
+  const count = (v) => (Array.isArray(v) ? v.length : 0);
+  return {
+    source: nameOf(b.source),
+    target: nameOf(a.target) || nameOf(b.target) || String(edit.entityId || ''),
+    moved: count(a.movedEdgeIds),
+    consolidated: count(a.consolidatedEdgeIds),
+    dropped: count(a.droppedEdgeIds)
+  };
 }
 
 export function formatUtc(value) {

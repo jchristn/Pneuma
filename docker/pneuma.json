@@ -208,6 +208,16 @@
     "maxEnumerateNodes": 5000,
     "maxPathVisited": 500
   },
+  "entityResolution": {
+    "enabled": true,
+    "autoMergeThreshold": 0.95,
+    "reviewThreshold": 0.85,
+    "modelConfirmThreshold": 0.7,
+    "useModel": true,
+    "maxCandidates": 5,
+    "maxComparisonNodes": 5000,
+    "maxModelCallsPerJob": 25
+  },
   "audit": {
     "sealerEnabled": true,
     "sealIntervalSeconds": 5,

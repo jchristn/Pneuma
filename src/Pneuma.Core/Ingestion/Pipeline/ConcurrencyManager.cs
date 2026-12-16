@@ -33,6 +33,7 @@ namespace Pneuma.Core.Ingestion.Pipeline
             IngestionStageEnum.TypeDetection,
             IngestionStageEnum.CellExtraction,
             IngestionStageEnum.Classification,
+            IngestionStageEnum.EntityResolution,
             IngestionStageEnum.GraphMerge,
             IngestionStageEnum.RelationshipConsolidation,
             IngestionStageEnum.Summarization,
@@ -243,6 +244,7 @@ namespace Pneuma.Core.Ingestion.Pipeline
                 case IngestionStageEnum.TypeDetection: return t.TypeDetection;
                 case IngestionStageEnum.CellExtraction: return t.CellExtraction;
                 case IngestionStageEnum.Classification: return t.Classification;
+                case IngestionStageEnum.EntityResolution: return t.GraphMerge;
                 case IngestionStageEnum.GraphMerge: return t.GraphMerge;
                 case IngestionStageEnum.RelationshipConsolidation: return t.GraphMerge;
                 case IngestionStageEnum.Summarization: return t.Summarization;
@@ -261,6 +263,7 @@ namespace Pneuma.Core.Ingestion.Pipeline
                 case IngestionStageEnum.TypeDetection: return o.TypeDetection;
                 case IngestionStageEnum.CellExtraction: return o.CellExtraction;
                 case IngestionStageEnum.Classification: return o.Classification;
+                case IngestionStageEnum.EntityResolution: return o.GraphMerge;
                 case IngestionStageEnum.GraphMerge: return o.GraphMerge;
                 case IngestionStageEnum.RelationshipConsolidation: return o.GraphMerge;
                 case IngestionStageEnum.Summarization: return o.Summarization;

@@ -1,0 +1,42 @@
+{{- if and .Values.ollama.enabled .Values.ollama.models }}
+{{- $name := include "pneuma.componentName" (dict "root" $ "component" "ollama-pull") }}
+{{- $host := printf "http://%s:%v" (include "pneuma.componentName" (dict "root" $ "component" "ollama")) .Values.ollama.service.port }}
+# Downloads the default models into Ollama after install and upgrade. The image has no shell, so each model is an
+# init container running `ollama pull` against the Ollama service; the Job retries until Ollama is reachable.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" "ollama-pull") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: 20
+  template:
+    metadata:
+      labels:
+        {{- include "pneuma.selectorLabels" (dict "root" $ "component" "ollama-pull") | nindent 8 }}
+    spec:
+      {{- include "pneuma.podCommon" . | nindent 6 }}
+      restartPolicy: OnFailure
+      initContainers:
+        {{- range $i, $model := .Values.ollama.models }}
+        - name: pull-{{ $i }}
+          image: {{ include "pneuma.image" (dict "root" $ "image" $.Values.ollama.image) }}
+          imagePullPolicy: {{ $.Values.ollama.image.pullPolicy }}
+          args: ["pull", {{ $model | quote }}]
+          env:
+            - name: OLLAMA_HOST
+              value: {{ $host | quote }}
+        {{- end }}
+      containers:
+        - name: list
+          image: {{ include "pneuma.image" (dict "root" $ "image" .Values.ollama.image) }}
+          imagePullPolicy: {{ .Values.ollama.image.pullPolicy }}
+          args: ["list"]
+          env:
+            - name: OLLAMA_HOST
+              value: {{ $host | quote }}
+{{- end }}

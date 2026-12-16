@@ -12,6 +12,7 @@ import GraphDetailsModal from './GraphDetailsModal';
 import GraphNodeForm from './GraphNodeForm';
 import GraphEdgeForm from './GraphEdgeForm';
 import GraphDeleteModal from './GraphDeleteModal';
+import GraphMergeModal from './GraphMergeModal';
 import { errorText, isSystemNode, isValidPartialDate } from './graphUtils';
 import {
   addSeeds,
@@ -506,6 +507,36 @@ function GraphExplorer({ subjectId, active = true, toolbarSlot, staleSignal, onS
     afterChange();
   };
 
+  // Merge a node into another (M1). The source leaves the canvas; the target is added if missing and refreshed
+  // with its relationships among the loaded nodes (and, when it is expanded, its new neighbors). A failure to
+  // refresh is not a failed merge, so it is ignored: the target is shown as picked.
+  const mergeNode = async (source, target, reason) => {
+    await apiClient.mergeGraphNode(source.id, target.id, reason);
+    const sourceName = source.name || source.canonicalName || source.id;
+    const targetName = target.name || target.canonicalName || target.id;
+    removeNodes([source.id]);
+    setPath((p) => (p.from?.id === source.id || p.to?.id === source.id || p.nodeIds.has(source.id) ? EMPTY_PATH : p));
+    if (!graphRef.current.nodes[target.id]) setExpansion(addSeeds(expansionRef.current, [target.id]));
+    try {
+      const sub = await apiClient.getGraphSubgraph(target.id, { ...SUBGRAPH, asOf: asOfParam });
+      const nodes = (sub?.nodes || []).filter((n) => n?.id !== source.id);
+      const fresh = nodes.find((n) => n.id === target.id) || target;
+      if (isExpanded(expansionRef.current, target.id)) {
+        setExpansion(recordExpansion(expansionRef.current, target.id, nodes.map((n) => n.id)));
+        merge(nodes, sub?.edges || [], target.id);
+      } else {
+        merge([fresh], sub?.edges || []);
+      }
+    } catch {
+      merge([target], []);
+    }
+    setSelection({ nodeIds: [target.id], edgeId: null });
+    setFocus({ id: target.id, n: Date.now() });
+    setNotice(t('graph.merged', { source: sourceName, target: targetName }));
+    loadTypes();
+    afterChange();
+  };
+
   const deleteEdge = async (edge, opts) => {
     await apiClient.deleteGraphEdge(edge.id, opts);
     setGraph((prev) => {
@@ -725,6 +756,7 @@ function GraphExplorer({ subjectId, active = true, toolbarSlot, staleSignal, onS
           onCollapse={collapse}
           onEditNode={(n) => setModal({ type: 'editNode', node: n })}
           onDeleteNode={(n) => setModal({ type: 'deleteNode', node: n })}
+          onMergeNode={(n) => setModal({ type: 'mergeNode', node: n })}
           onNewEdge={(n) => setModal({ type: 'newEdge', from: n, to: null })}
           onEditEdge={(e) => setModal({ type: 'editEdge', edge: e })}
           onDeleteEdge={(e) => setModal({ type: 'deleteEdge', edge: e })}
@@ -745,6 +777,15 @@ function GraphExplorer({ subjectId, active = true, toolbarSlot, staleSignal, onS
       )}
       {modal?.type === 'deleteNode' && (
         <GraphDeleteModal kind="node" name={modal.node.name || modal.node.id} onDelete={(opts) => deleteNode(modal.node, opts)} onClose={() => setModal(null)} />
+      )}
+      {modal?.type === 'mergeNode' && (
+        <GraphMergeModal
+          subjectId={subjectId}
+          node={modal.node}
+          canvasNodes={visibleNodes}
+          onMerge={(target, reason) => mergeNode(modal.node, target, reason)}
+          onClose={() => setModal(null)}
+        />
       )}
       {modal?.type === 'newEdge' && (
         <GraphEdgeForm

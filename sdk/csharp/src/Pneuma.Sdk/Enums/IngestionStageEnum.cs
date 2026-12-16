@@ -24,6 +24,8 @@ namespace Pneuma.Sdk.Enums
         Hydration,
         /// <summary>Normalize candidate node and edge types to the canonical ontology.</summary>
         OntologyCanonicalization,
+        /// <summary>Resolve candidate nodes against existing entities (merge duplicates or queue them for review).</summary>
+        EntityResolution,
         /// <summary>Knowledge-graph subgraph merge.</summary>
         GraphMerge,
         /// <summary>Merge re-asserted relationships and create new ones.</summary>

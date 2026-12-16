@@ -86,6 +86,7 @@ namespace Pneuma.Core.Database.Mysql
             SubjectQuestions = new SubjectQuestionMethods(this);
             GraphEdits = new GraphEditMethods(this);
             GraphSuppressions = new GraphSuppressionMethods(this);
+            EntityResolutions = new EntityResolutionMethods(this);
             Leases = new LeaseMethods(this);
             CrawlPlans = new CrawlPlanMethods(this);
             CrawlObjects = new CrawlObjectMethods(this);

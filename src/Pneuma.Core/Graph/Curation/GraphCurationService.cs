@@ -8,6 +8,7 @@ namespace Pneuma.Core.Graph.Curation
     using System.Threading.Tasks;
     using Pneuma.Core.Database;
     using Pneuma.Core.Enums;
+    using Pneuma.Core.Graph.Resolution;
     using Pneuma.Core.Ingestion.Graph;
     using Pneuma.Core.Integrations.Abstractions;
     using Pneuma.Core.Models;
@@ -85,6 +86,18 @@ namespace Pneuma.Core.Graph.Curation
         #endregion
 
         #region Public-Methods
+
+        /// <summary>
+        /// True when Pneuma manages the tag key: one of <see cref="ReservedTagKeys"/>, the <c>aliases</c> list, or an
+        /// <c>alias.</c> lookup key entity resolution maintains.
+        /// </summary>
+        /// <param name="key">Tag key.</param>
+        /// <returns>True when the key is reserved.</returns>
+        public static bool IsReservedTagKey(string? key)
+        {
+            if (String.IsNullOrEmpty(key)) return false;
+            return ReservedTagKeys.Contains(key) || String.Equals(key, Ontology.TagAliases, StringComparison.OrdinalIgnoreCase) || EntityAliases.IsAliasTag(key);
+        }
 
         /// <summary>The subject a node belongs to, for authorization before an edit.</summary>
         /// <param name="tenantId">Tenant identifier.</param>
@@ -438,6 +451,153 @@ namespace Pneuma.Core.Graph.Curation
         }
 
         /// <summary>
+        /// Merge a node into another node of the same subject: its relationships (entity and provenance) move onto the
+        /// remaining node, relationships that would duplicate one the remaining node has are folded into it, relationships
+        /// between the two nodes are dropped, its names become aliases of the remaining node, and it is deleted. Recorded as
+        /// a Merge edit on the remaining node and as a Manual entity resolution outcome.
+        /// </summary>
+        /// <param name="actor">Who is making the change.</param>
+        /// <param name="nodeId">The node to merge (it is deleted).</param>
+        /// <param name="request">The node to merge into, and why.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The merge edit.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
+        /// <exception cref="GraphCurationException">Thrown for bad input (400), an unknown node (404), or a system node or another subject's node (409).</exception>
+        public async Task<GraphEdit> MergeNodesAsync(GraphCurationActor actor, string nodeId, GraphNodeMergeRequest request, CancellationToken token = default)
+        {
+            return await MergeNodesAsync(actor, nodeId, request, true, token).ConfigureAwait(false);
+        }
+
+        /// <summary>Merge a node into another node of the same subject (see the other overload).</summary>
+        /// <param name="actor">Who is making the change.</param>
+        /// <param name="nodeId">The node to merge (it is deleted).</param>
+        /// <param name="request">The node to merge into, and why.</param>
+        /// <param name="recordOutcome">True to record a Manual entity resolution outcome; false when the caller records its own.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The merge edit.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
+        /// <exception cref="GraphCurationException">Thrown for bad input (400), an unknown node (404), or a system node or another subject's node (409).</exception>
+        public async Task<GraphEdit> MergeNodesAsync(GraphCurationActor actor, string nodeId, GraphNodeMergeRequest request, bool recordOutcome, CancellationToken token = default)
+        {
+            if (actor == null) throw new ArgumentNullException(nameof(actor));
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            if (String.IsNullOrWhiteSpace(request.IntoNodeId)) throw new GraphCurationException(400, "BadRequest", "intoNodeId is required.");
+            if (String.Equals(request.IntoNodeId, nodeId, StringComparison.Ordinal)) throw new GraphCurationException(400, "BadRequest", "A node cannot be merged into itself.");
+
+            IGraphRepository graph = await GraphAsync(actor.TenantId, token).ConfigureAwait(false);
+
+            // Lock both nodes (in a fixed order) so ingestion does not add aliases or edges to them mid-merge.
+            string first = String.CompareOrdinal(nodeId, request.IntoNodeId) < 0 ? nodeId : request.IntoNodeId!;
+            string second = String.Equals(first, nodeId, StringComparison.Ordinal) ? request.IntoNodeId! : nodeId;
+            using (await EntityResolutionLocks.AcquireAsync(EntityResolutionLocks.NodeKey(actor.TenantId, first), token).ConfigureAwait(false))
+            using (await EntityResolutionLocks.AcquireAsync(EntityResolutionLocks.NodeKey(actor.TenantId, second), token).ConfigureAwait(false))
+            {
+                GraphNode source = await RequireEditableNodeAsync(graph, nodeId, token).ConfigureAwait(false);
+                GraphNode target = await RequireEditableNodeAsync(graph, request.IntoNodeId!, token).ConfigureAwait(false);
+                string subjectId = TagValue(source.Tags, Ontology.TagSubjectId)!;
+                if (!String.Equals(subjectId, TagValue(target.Tags, Ontology.TagSubjectId), StringComparison.Ordinal))
+                {
+                    throw new GraphCurationException(409, "SubjectMismatch", "Both nodes must belong to the same subject.");
+                }
+
+                List<GraphEdge> sourceEdges = await graph.GetEdgesAsync(source.Id, token).ConfigureAwait(false);
+                List<GraphEdge> targetEdges = await graph.GetEdgesAsync(target.Id, token).ConfigureAwait(false);
+
+                GraphEdit edit = NewEdit(actor, subjectId, GraphEntityKindEnum.Node, GraphEditOperationEnum.Merge, request.Reason);
+                edit.EntityId = target.Id;
+                edit.BeforeJson = Json.Serialize(new GraphMergeBeforeSnapshot { Source = source, SourceEdges = sourceEdges, Target = target });
+                GraphMergeAfterSnapshot after = new GraphMergeAfterSnapshot();
+
+                foreach (GraphEdge original in sourceEdges)
+                {
+                    if (original == null || String.IsNullOrEmpty(original.Id)) continue;
+                    bool fromSource = String.Equals(original.FromNodeId, source.Id, StringComparison.Ordinal);
+                    bool toSource = String.Equals(original.ToNodeId, source.Id, StringComparison.Ordinal);
+                    string fromId = fromSource ? target.Id : original.FromNodeId;
+                    string toId = toSource ? target.Id : original.ToNodeId;
+
+                    // A relationship between the two nodes, or from the merged node to itself, would become a self-loop.
+                    if (String.Equals(fromId, toId, StringComparison.Ordinal))
+                    {
+                        await graph.DeleteEdgeAsync(original.Id, token).ConfigureAwait(false);
+                        after.DroppedEdgeIds.Add(original.Id);
+                        continue;
+                    }
+
+                    GraphEdge? duplicate = targetEdges.FirstOrDefault(e => e != null
+                        && String.Equals(e.FromNodeId, fromId, StringComparison.Ordinal)
+                        && String.Equals(e.ToNodeId, toId, StringComparison.Ordinal)
+                        && String.Equals(e.EdgeType, original.EdgeType, StringComparison.OrdinalIgnoreCase)
+                        && String.Equals(TagValue(e.Tags, Ontology.TagValidFrom), TagValue(original.Tags, Ontology.TagValidFrom), StringComparison.Ordinal)
+                        && String.Equals(TagValue(e.Tags, Ontology.TagValidTo), TagValue(original.Tags, Ontology.TagValidTo), StringComparison.Ordinal));
+                    if (duplicate != null)
+                    {
+                        if (!StructuralEdgeTypes.Contains(duplicate.EdgeType ?? String.Empty))
+                        {
+                            Consolidate(duplicate, original);
+                            await graph.UpdateEdgeAsync(duplicate, token).ConfigureAwait(false);
+                        }
+                        await graph.DeleteEdgeAsync(original.Id, token).ConfigureAwait(false);
+                        after.ConsolidatedEdgeIds.Add(original.Id);
+                        continue;
+                    }
+
+                    GraphEdge moved = await RepointEdgeAsync(graph, original, fromId, toId, token).ConfigureAwait(false);
+                    targetEdges.Add(moved);
+                    after.MovedEdges.Add(new GraphMergeMovedEdge { OriginalId = original.Id, Id = moved.Id });
+                    after.MovedEdgeIds.Add(moved.Id);
+                }
+
+                // The merged node's names become aliases of the remaining node, so ingestion resolves them there.
+                List<string?> names = new List<string?> { source.Name, source.CanonicalName };
+                foreach (string alias in EntityAliases.DisplayAliases(source)) names.Add(alias);
+                EntityAliases.Add(target, names);
+                MarkCurated(target.Tags, actor, edit);
+                GraphNode updatedTarget = await graph.UpdateNodeAsync(target, token).ConfigureAwait(false);
+
+                await graph.DeleteNodeAsync(source.Id, token).ConfigureAwait(false);
+
+                after.Target = updatedTarget;
+                edit.AfterJson = Json.Serialize(after);
+                await SaveEditAsync(actor, edit, "Merged node '" + source.Name + "' (" + source.Id + ") into '" + target.Name + "'", token).ConfigureAwait(false);
+
+                if (recordOutcome)
+                {
+                    try
+                    {
+                        DateTime now = DateTime.UtcNow;
+                        await _Db.EntityResolutions.CreateAsync(new EntityResolution
+                        {
+                            TenantId = actor.TenantId,
+                            SubjectId = subjectId,
+                            NodeType = source.NodeType,
+                            CandidateName = source.Name,
+                            NormalizedName = EntityNameNormalizer.Normalize(source.Name),
+                            CreatedNodeId = source.Id,
+                            MatchedNodeId = target.Id,
+                            MatchedNodeName = target.Name,
+                            Score = EntityNameSimilarity.Score(source.Name, target.Name),
+                            Method = EntityResolutionMethodEnum.Manual,
+                            Decision = EntityResolutionDecisionEnum.Merged,
+                            Reason = edit.Reason,
+                            EditId = edit.Id,
+                            DecidedByUserId = actor.UserId,
+                            DecidedUtc = now,
+                            CreatedUtc = now,
+                            LastUpdateUtc = now
+                        }, token).ConfigureAwait(false);
+                        PneumaMetrics.RecordEntityResolution(EntityResolutionMethodEnum.Manual.ToString(), EntityResolutionDecisionEnum.Merged.ToString());
+                    }
+                    catch (Exception e) when (!(e is OperationCanceledException))
+                    {
+                        // The edit record is the authoritative history; the outcome row is a convenience.
+                    }
+                }
+                return edit;
+            }
+        }
+
+        /// <summary>
         /// Revert an edit: undo a create by deleting, an update by restoring the earlier values, a delete by re-creating the
         /// element (a deleted node gets a new identifier, with those of its edges whose other end still exists).
         /// </summary>
@@ -463,6 +623,15 @@ namespace Pneuma.Core.Graph.Curation
             }
 
             IGraphRepository graph = await GraphAsync(actor.TenantId, token).ConfigureAwait(false);
+            if (original.Operation == GraphEditOperationEnum.Merge)
+            {
+                GraphEdit unmerge = await RevertMergeAsync(actor, graph, original, reason, token).ConfigureAwait(false);
+                unmerge.RevertsEditId = original.Id;
+                await SaveEditAsync(actor, unmerge, "Reverted merge " + original.Id, token).ConfigureAwait(false);
+                await _Db.GraphEdits.MarkRevertedAsync(actor.TenantId, original.Id, unmerge.Id, token).ConfigureAwait(false);
+                return unmerge;
+            }
+
             GraphEdit revert = original.EntityKind == GraphEntityKindEnum.Node
                 ? await RevertNodeAsync(actor, graph, original, reason, token).ConfigureAwait(false)
                 : await RevertEdgeAsync(actor, graph, original, reason, token).ConfigureAwait(false);
@@ -595,6 +764,134 @@ namespace Pneuma.Core.Graph.Curation
                     return edit;
                 }
             }
+        }
+
+        /// <summary>
+        /// Undo a merge: re-create the merged node (with a new identifier), move its relationships back, re-create the
+        /// relationships between the two nodes, and restore the remaining node's names and tags. Refused (409 NotRevertible)
+        /// when the merge folded duplicate relationships together, since their separate weights are gone.
+        /// </summary>
+        private async Task<GraphEdit> RevertMergeAsync(GraphCurationActor actor, IGraphRepository graph, GraphEdit original, string? reason, CancellationToken token)
+        {
+            GraphMergeBeforeSnapshot? before = String.IsNullOrWhiteSpace(original.BeforeJson) ? null : Json.Deserialize<GraphMergeBeforeSnapshot>(original.BeforeJson!);
+            GraphMergeAfterSnapshot? after = String.IsNullOrWhiteSpace(original.AfterJson) ? null : Json.Deserialize<GraphMergeAfterSnapshot>(original.AfterJson!);
+            if (before == null || after == null || before.Source == null || before.Target == null) throw new GraphCurationException(409, "NotRevertible", "The edit holds no snapshot to restore.");
+            if (after.ConsolidatedEdgeIds != null && after.ConsolidatedEdgeIds.Count > 0)
+            {
+                throw new GraphCurationException(409, "NotRevertible", "This merge folded " + after.ConsolidatedEdgeIds.Count + " duplicate relationship(s) together, so it cannot be undone faithfully; split the node by hand instead.");
+            }
+            GraphNode? current = await graph.ReadNodeAsync(original.EntityId, token).ConfigureAwait(false);
+            if (current == null) throw new GraphCurationException(409, "Gone", "The node the merge kept no longer exists.");
+            if (current.Tags == null) current.Tags = new Dictionary<string, string>();
+
+            GraphEdit edit = NewEdit(actor, original.SubjectId, GraphEntityKindEnum.Node, GraphEditOperationEnum.Create, reason);
+            string oldSourceId = before.Source.Id;
+            GraphNode source = before.Source;
+            if (source.Tags == null) source.Tags = new Dictionary<string, string>();
+            source.Id = String.Empty;
+            MarkCurated(source.Tags, actor, edit);
+            GraphNode created = await graph.CreateNodeAsync(source, token).ConfigureAwait(false);
+            edit.EntityId = created.Id;
+
+            List<GraphEdge> restored = new List<GraphEdge>();
+            Dictionary<string, GraphEdge> originals = new Dictionary<string, GraphEdge>(StringComparer.Ordinal);
+            foreach (GraphEdge e in before.SourceEdges ?? new List<GraphEdge>())
+            {
+                if (e != null && !String.IsNullOrEmpty(e.Id)) originals[e.Id] = e;
+            }
+            foreach (GraphMergeMovedEdge moved in after.MovedEdges ?? new List<GraphMergeMovedEdge>())
+            {
+                if (!originals.TryGetValue(moved.OriginalId, out GraphEdge? old)) continue;
+                GraphEdge? now = await graph.ReadEdgeAsync(moved.Id, token).ConfigureAwait(false);
+                if (now == null) continue;
+                string fromId = String.Equals(old.FromNodeId, oldSourceId, StringComparison.Ordinal) ? created.Id : now.FromNodeId;
+                string toId = String.Equals(old.ToNodeId, oldSourceId, StringComparison.Ordinal) ? created.Id : now.ToNodeId;
+                restored.Add(await RepointEdgeAsync(graph, now, fromId, toId, token).ConfigureAwait(false));
+            }
+            foreach (string droppedId in after.DroppedEdgeIds ?? new List<string>())
+            {
+                if (!originals.TryGetValue(droppedId, out GraphEdge? old)) continue;
+                string fromId = String.Equals(old.FromNodeId, oldSourceId, StringComparison.Ordinal) ? created.Id : old.FromNodeId;
+                string toId = String.Equals(old.ToNodeId, oldSourceId, StringComparison.Ordinal) ? created.Id : old.ToNodeId;
+                if (await graph.ReadNodeAsync(fromId, token).ConfigureAwait(false) == null || await graph.ReadNodeAsync(toId, token).ConfigureAwait(false) == null) continue;
+                restored.Add(await graph.CreateEdgeAsync(new GraphEdge
+                {
+                    EdgeType = old.EdgeType,
+                    FromNodeId = fromId,
+                    ToNodeId = toId,
+                    Tags = new Dictionary<string, string>(old.Tags ?? new Dictionary<string, string>(), StringComparer.Ordinal)
+                }, token).ConfigureAwait(false));
+            }
+
+            // The remaining node gets back the names and tags it had before the merge.
+            GraphNode target = before.Target;
+            if (target.Tags == null) target.Tags = new Dictionary<string, string>();
+            target.Id = current.Id;
+            MarkCurated(target.Tags, actor, edit);
+            await graph.UpdateNodeAsync(target, token).ConfigureAwait(false);
+
+            edit.AfterJson = Json.Serialize(new GraphNodeSnapshot { Node = created, Edges = restored });
+            return edit;
+        }
+
+        /// <summary>Point a relationship at new ends, in place when the graph store allows it, else by re-creating it.</summary>
+        private static async Task<GraphEdge> RepointEdgeAsync(IGraphRepository graph, GraphEdge edge, string fromId, string toId, CancellationToken token)
+        {
+            if (String.Equals(edge.FromNodeId, fromId, StringComparison.Ordinal) && String.Equals(edge.ToNodeId, toId, StringComparison.Ordinal)) return edge;
+            string originalId = edge.Id;
+            edge.FromNodeId = fromId;
+            edge.ToNodeId = toId;
+            if (edge.Tags == null) edge.Tags = new Dictionary<string, string>();
+            try
+            {
+                await graph.UpdateEdgeAsync(edge, token).ConfigureAwait(false);
+                GraphEdge? check = await graph.ReadEdgeAsync(originalId, token).ConfigureAwait(false);
+                if (check != null && String.Equals(check.FromNodeId, fromId, StringComparison.Ordinal) && String.Equals(check.ToNodeId, toId, StringComparison.Ordinal)) return check;
+            }
+            catch (Exception e) when (!(e is OperationCanceledException))
+            {
+                // Fall through to re-creating the relationship.
+            }
+
+            GraphEdge copy = new GraphEdge
+            {
+                EdgeType = edge.EdgeType,
+                FromNodeId = fromId,
+                ToNodeId = toId,
+                Tags = new Dictionary<string, string>(edge.Tags, StringComparer.Ordinal)
+            };
+            GraphEdge created = await graph.CreateEdgeAsync(copy, token).ConfigureAwait(false);
+            await graph.DeleteEdgeAsync(originalId, token).ConfigureAwait(false);
+            return created;
+        }
+
+        /// <summary>Fold a duplicate relationship into the one that stays: noisy-OR weight, best confidence, summed corroboration.</summary>
+        private static void Consolidate(GraphEdge keep, GraphEdge duplicate)
+        {
+            if (keep.Tags == null) keep.Tags = new Dictionary<string, string>();
+            double keepWeight = ReadDouble(keep.Tags, Ontology.TagWeight, ReadDouble(keep.Tags, Ontology.TagConfidence, 0.0));
+            double dupWeight = ReadDouble(duplicate.Tags, Ontology.TagWeight, ReadDouble(duplicate.Tags, Ontology.TagConfidence, 0.0));
+            double weight = keepWeight + ((1.0 - keepWeight) * dupWeight);
+            double confidence = Math.Max(ReadDouble(keep.Tags, Ontology.TagConfidence, 0.0), ReadDouble(duplicate.Tags, Ontology.TagConfidence, 0.0));
+            int count = ReadInt(keep.Tags, Ontology.TagCorroborationCount, 1) + ReadInt(duplicate.Tags, Ontology.TagCorroborationCount, 1);
+            if (TagValue(keep.Tags, Ontology.TagCurated) == null)
+            {
+                keep.Tags[Ontology.TagWeight] = Math.Clamp(weight, 0.0, 1.0).ToString("F4", CultureInfo.InvariantCulture);
+                keep.Tags[Ontology.TagConfidence] = Math.Clamp(confidence, 0.0, 1.0).ToString("F3", CultureInfo.InvariantCulture);
+            }
+            keep.Tags[Ontology.TagCorroborationCount] = count.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static double ReadDouble(Dictionary<string, string>? tags, string key, double fallback)
+        {
+            string? value = TagValue(tags, key);
+            return value != null && Double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed) && !Double.IsNaN(parsed) ? parsed : fallback;
+        }
+
+        private static int ReadInt(Dictionary<string, string>? tags, string key, int fallback)
+        {
+            string? value = TagValue(tags, key);
+            return value != null && Int32.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) ? parsed : fallback;
         }
 
         private async Task<IGraphRepository> GraphAsync(string tenantId, CancellationToken token)
@@ -730,7 +1027,7 @@ namespace Pneuma.Core.Graph.Curation
             {
                 if (String.IsNullOrWhiteSpace(tag.Key)) throw new GraphCurationException(400, "BadRequest", "Tag keys cannot be empty.");
                 string key = tag.Key.Trim();
-                if (ReservedTagKeys.Contains(key)) throw new GraphCurationException(400, "ReservedTag", "The tag '" + key + "' is managed by Pneuma and cannot be set.");
+                if (IsReservedTagKey(key)) throw new GraphCurationException(400, "ReservedTag", "The tag '" + key + "' is managed by Pneuma and cannot be set.");
                 if (key.Length > 128) throw new GraphCurationException(400, "BadRequest", "Tag key '" + key + "' is longer than 128 characters.");
                 string value = tag.Value ?? String.Empty;
                 if (value.Length > 2048) throw new GraphCurationException(400, "BadRequest", "The value of tag '" + key + "' is longer than 2048 characters.");
@@ -758,7 +1055,7 @@ namespace Pneuma.Core.Graph.Curation
 
         private static void ReplaceUserTags(Dictionary<string, string> tags, Dictionary<string, string> userTags)
         {
-            List<string> remove = tags.Keys.Where(k => !ReservedTagKeys.Contains(k)).ToList();
+            List<string> remove = tags.Keys.Where(k => !IsReservedTagKey(k)).ToList();
             foreach (string key in remove) tags.Remove(key);
             foreach (KeyValuePair<string, string> tag in userTags) tags[tag.Key] = tag.Value;
         }

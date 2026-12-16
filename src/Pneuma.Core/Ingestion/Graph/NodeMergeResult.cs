@@ -18,5 +18,8 @@ namespace Pneuma.Core.Ingestion.Graph
 
         /// <summary>Candidates skipped because a curator suppressed them.</summary>
         public int SuppressedCount { get; set; } = 0;
+
+        /// <summary>The number of new nodes created (the rest resolved to existing nodes).</summary>
+        public int CreatedCount { get; set; } = 0;
     }
 }

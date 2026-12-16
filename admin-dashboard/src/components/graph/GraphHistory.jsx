@@ -3,9 +3,19 @@ import { useTranslation } from 'react-i18next';
 import { useGraphKit } from './GraphKitContext';
 import GraphConfirm from './GraphConfirm';
 import GraphPager from './GraphPager';
-import { enumeration, errorText, formatUtc, parseSnapshot, shortId } from './graphUtils';
+import { enumeration, errorText, formatUtc, mergeSummary, parseSnapshot, shortId } from './graphUtils';
 
-const OP_TONES = { Create: 'success', Update: 'info', Delete: 'danger' };
+const OP_TONES = { Create: 'success', Update: 'info', Delete: 'danger', Merge: 'warning' };
+
+// The entity cell: a merge names both nodes ("Merged A into B"); other edits show the entity id.
+function EntityCell({ edit }) {
+  const { t } = useTranslation();
+  const merge = mergeSummary(edit);
+  if (merge) {
+    return <span title={edit.entityId}>{t('graph.mergedEdit', { source: merge.source || '?', target: merge.target || '?' })}</span>;
+  }
+  return <code title={edit.entityId}>{shortId(edit.entityId, 18)}</code>;
+}
 
 // One edit: before and after snapshots, and Revert while it is the latest unreverted edit (D4; 409 otherwise).
 function EditDetailModal({ edit, onClose, onReverted }) {
@@ -16,6 +26,7 @@ function EditDetailModal({ edit, onClose, onReverted }) {
   const before = parseSnapshot(edit.beforeJson);
   const after = parseSnapshot(edit.afterJson);
   const reverted = !!edit.revertedByEditId;
+  const merge = mergeSummary(edit);
 
   return (
     <>
@@ -37,6 +48,16 @@ function EditDetailModal({ edit, onClose, onReverted }) {
             <div className="gx-kv-row"><dt>{t('graph.id')}</dt><dd><code>{edit.id}</code></dd></div>
             <div className="gx-kv-row"><dt>{t('graph.operation')}</dt><dd><Pill label={edit.operation} tone={OP_TONES[edit.operation] || 'neutral'} /></dd></div>
             <div className="gx-kv-row"><dt>{t('graph.entity')}</dt><dd>{edit.entityKind} <code>{edit.entityId}</code></dd></div>
+            {merge && (
+              <div className="gx-kv-row">
+                <dt>{t('graph.mergeSummary')}</dt>
+                <dd>
+                  {t('graph.mergedEdit', { source: merge.source || '?', target: merge.target || '?' })}
+                  {' · '}
+                  {t('graph.mergeCounts', { moved: merge.moved, consolidated: merge.consolidated, dropped: merge.dropped })}
+                </dd>
+              </div>
+            )}
             <div className="gx-kv-row"><dt>{t('graph.user')}</dt><dd>{edit.userId || '—'}</dd></div>
             <div className="gx-kv-row"><dt>{t('graph.when')}</dt><dd>{formatUtc(edit.createdUtc)}</dd></div>
             <div className="gx-kv-row"><dt>{t('graph.reason')}</dt><dd>{edit.reason || '—'}</dd></div>
@@ -113,7 +134,7 @@ function GraphHistory({ subjectId, entityId, onEntityIdChange, refreshSignal, on
     { key: 'createdUtc', label: t('graph.when'), render: (r) => formatUtc(r.createdUtc) },
     { key: 'operation', label: t('graph.operation'), render: (r) => <Pill label={r.operation} tone={OP_TONES[r.operation] || 'neutral'} /> },
     { key: 'entityKind', label: t('graph.kind') },
-    { key: 'entityId', label: t('graph.entity'), render: (r) => <code title={r.entityId}>{shortId(r.entityId, 18)}</code> },
+    { key: 'entityId', label: t('graph.entity'), render: (r) => <EntityCell edit={r} /> },
     { key: 'reason', label: t('graph.reason'), sortable: false, render: (r) => r.reason || '—' },
     { key: 'userId', label: t('graph.user'), render: (r) => r.userId || '—' },
     {

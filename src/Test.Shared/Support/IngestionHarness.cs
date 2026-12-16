@@ -9,6 +9,7 @@ namespace Test.Shared.Support
     using Pneuma.Core.Database;
     using Pneuma.Core.Enums;
     using Pneuma.Core.Graph;
+    using Pneuma.Core.Graph.Resolution;
     using Pneuma.Core.Ingestion.Configuration;
     using Pneuma.Core.Ingestion.Enums;
     using Pneuma.Core.Ingestion.Graph;
@@ -60,6 +61,12 @@ namespace Test.Shared.Support
 
         /// <summary>Opens crawled links' content in pipelines the harness builds, or null.</summary>
         public ICrawlContentSource? CrawlSource { get; set; } = null;
+
+        /// <summary>Entity resolution settings for pipelines the harness builds, or null for the defaults.</summary>
+        public EntityResolutionSettings? EntityResolution { get; set; } = null;
+
+        /// <summary>The entity judge pipelines the harness builds use instead of the subject's model, or null.</summary>
+        public IEntityJudge? EntityJudge { get; set; } = null;
 
         #endregion
 
@@ -229,6 +236,8 @@ namespace Test.Shared.Support
             IngestionProcessor pipeline = new IngestionProcessor(Db, atom ?? new FakeDocumentAtomClient("Text"), processor, new FakeGraphRepositoryFactory(Graph), Recall, Blobs, new NullArtifactStore(),
                 fetcher, new Aes256Cipher("test-signing-key"), new IngestionSettings { RetryBackoffBaseMs = 0, MaxAttempts = 3 }, new ConcurrencyManager(new IngestionTuning()), logging, telemetry);
             pipeline.Resolver.CrawlSource = CrawlSource;
+            if (EntityResolution != null) pipeline.EntityResolution = EntityResolution;
+            pipeline.EntityJudge = EntityJudge;
             return pipeline;
         }
 

@@ -99,7 +99,7 @@
     "documentatom": { "type": "object", "properties": { "image": { "$ref": "#/definitions/image" } } },
     "recalldb": { "type": "object", "properties": { "image": { "$ref": "#/definitions/image" } } },
     "less3": { "type": "object", "properties": { "enabled": { "type": "boolean" }, "image": { "$ref": "#/definitions/image" }, "persistence": { "$ref": "#/definitions/persistence" } } },
-    "ollama": { "type": "object", "properties": { "enabled": { "type": "boolean" }, "image": { "$ref": "#/definitions/image" }, "persistence": { "$ref": "#/definitions/persistence" } } },
+    "ollama": { "type": "object", "properties": { "enabled": { "type": "boolean" }, "image": { "$ref": "#/definitions/image" }, "models": { "type": "array", "items": { "type": "string" } }, "persistence": { "$ref": "#/definitions/persistence" } } },
     "ingress": {
       "type": "object",
       "properties": {

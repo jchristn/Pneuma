@@ -111,6 +111,9 @@ namespace Pneuma.Server.Mcp
                 case "pneuma_graph_create_edge":
                 case "pneuma_graph_update_edge":
                 case "pneuma_graph_delete_edge":
+                case "pneuma_graph_merge_nodes":
+                case "pneuma_entity_resolutions_list":
+                case "pneuma_entity_resolution_decide":
                 case "pneuma_graph_list_edits":
                 case "pneuma_graph_revert_edit":
                 case "pneuma_verify_sources":

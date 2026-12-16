@@ -103,7 +103,7 @@ namespace Test.Benchmark.Runners
             await client.LoginAsync(token).ConfigureAwait(false);
 
             ModelSettings embedding = ModelSettings.FromArguments(arguments, "embedding", "nomic-embed-text", null);
-            ModelSettings inference = ModelSettings.FromArguments(arguments, "inference", "gemma3:4b", embedding);
+            ModelSettings inference = ModelSettings.FromArguments(arguments, "inference", "qwen3.5:4b", embedding);
             string profile = arguments.Get("profile", "full").ToLowerInvariant();
             bool stub = arguments.GetFlag("stub");
             if (stub)

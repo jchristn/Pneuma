@@ -99,7 +99,13 @@ See [`docs/ONTOLOGY.md`](docs/ONTOLOGY.md).
 
 ### Graph curation & provenance
 - `pneuma_graph_edits_total{operation,kind}` — hand edits of the knowledge graph by operation (`Create`, `Update`,
-  `Delete`, `Revert`) and element kind (`Node`, `Edge`).
+  `Delete`, `Merge`, `Revert`) and element kind (`Node`, `Edge`).
+- `pneuma_entity_resolutions_total{method,decision}` — entity resolution outcomes: ingestion matching an extracted entity
+  to an existing node other than by exact name (`method` `Alias`, `Similarity`, or `Model`), the model judging a pair
+  different, pairs queued for review, and people's decisions and manual merges (`method` `Manual`). `decision` is
+  `Merged`, `Distinct`, or `Review`. A growing `Review` count means the queue needs attention; many `Model`/`Distinct`
+  outcomes with few `Merged` suggest the review threshold is too low. The model calls themselves appear as
+  `pneuma_integration_requests_total{service="polyprompt",operation="entity_resolve"}`.
 - `pneuma_graph_suppressed_candidates_total{kind}` — nodes and relationships ingestion skipped because a curator
   deleted them with suppression.
 - `pneuma_graph_relationships_superseded_total` — relationships ingestion closed (set `validTo`) because a newer dated

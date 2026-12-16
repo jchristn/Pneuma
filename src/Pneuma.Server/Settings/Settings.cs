@@ -5,6 +5,7 @@ namespace Pneuma.Server.Settings
     using Pneuma.Core.Crawling;
     using Pneuma.Core.Database;
     using Pneuma.Core.Graph;
+    using Pneuma.Core.Graph.Resolution;
     using Pneuma.Core.Ingestion.Configuration;
     using Pneuma.Core.Ingestion.Refresh;
     using Pneuma.Core.Observability;
@@ -106,6 +107,13 @@ namespace Pneuma.Server.Settings
             set { _Graph = value ?? new GraphSettings(); }
         }
 
+        /// <summary>Entity resolution during ingestion (alias and name-similarity matching, model confirmation, review thresholds).</summary>
+        public EntityResolutionSettings EntityResolution
+        {
+            get { return _EntityResolution; }
+            set { _EntityResolution = value ?? new EntityResolutionSettings(); }
+        }
+
         /// <summary>Audit hash chain sealing settings.</summary>
         public AuditSettings Audit
         {
@@ -120,6 +128,7 @@ namespace Pneuma.Server.Settings
         private CrawlingSettings _Crawling = new CrawlingSettings();
         private GraphSettings _Graph = new GraphSettings();
         private AuditSettings _Audit = new AuditSettings();
+        private EntityResolutionSettings _EntityResolution = new EntityResolutionSettings();
         private OntologySettings _Ontology = new OntologySettings();
         private WizardSettings _Wizard = new WizardSettings();
         private LinkRefreshSettings _LinkRefresh = new LinkRefreshSettings();

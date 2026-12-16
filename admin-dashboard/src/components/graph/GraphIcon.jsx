@@ -20,7 +20,8 @@ const PATHS = {
   eyeOff: 'M3 3l18 18M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a16 16 0 0 1-2.6 3.2M6.6 6.6A16 16 0 0 0 3 12s4 6 9 6a9 9 0 0 0 4.4-1.2M9.9 9.9a3 3 0 0 0 4.2 4.2',
   reload: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
-  swap: 'M7 7h13l-3-3M17 17H4l3 3'
+  swap: 'M7 7h13l-3-3M17 17H4l3 3',
+  merge: 'M18 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 21V9a9 9 0 0 0 9 9'
 };
 
 function GraphIcon({ name, size = 16 }) {

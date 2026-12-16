@@ -8,7 +8,7 @@ between releases, and the project will adopt semantic versioning at its stable 1
 
 ## [0.2.0] - 2026-12-15
 
-Images are tagged `v0.2.0`; `docker/compose.yaml` and the Helm chart point at them. See `archive/GRAPH_CURATION_PROVENANCE_KUBERNETES.md` for the plan behind the first three sections and `TEMPORAL_FACTS.md` for temporal facts.
+Images are tagged `v0.2.0`; `docker/compose.yaml` and the Helm chart point at them. See `archive/GRAPH_CURATION_PROVENANCE_KUBERNETES.md` for the plans behind the graph editor, provenance, and Kubernetes sections, `TEMPORAL_FACTS.md` for temporal facts, and `ENTITY_RESOLUTION.md` for entity resolution.
 
 ### Graph explorer and editor (E16)
 
@@ -17,6 +17,7 @@ Images are tagged `v0.2.0`; `docker/compose.yaml` and the Helm chart point at th
 - **Curated elements and suppressions.** Hand-made or hand-changed nodes and edges are marked curated: deleting the ingestion job that first asserted them leaves them in place, and a re-asserted curated edge counts as corroboration without moving its confidence. Deleting with `suppress=true` (the default) records a suppression that later ingestion of the subject honours (node type and canonical name, matched without regard to case; edge ends and type). System nodes (Source, Cell, Chunk, CommunitySummary) and structural edges cannot be edited; Pneuma-managed tags are refused.
 - **History and audit.** Every edit is stored (`graphedits`, id prefix `gedit_`) with before and after snapshots and written to the audit log as a `GraphEdit` event; reverts apply to the latest edit of an element. Deleting a subject or tenant deletes its edits and suppressions (`graphsuppressions`, `gsup_`).
 - **MCP.** `pneuma_graph_search_nodes`, `pneuma_graph_subgraph`, `pneuma_graph_path`, `pneuma_graph_node_provenance`, `pneuma_graph_create_node`, `pneuma_graph_update_node`, `pneuma_graph_delete_node`, `pneuma_graph_create_edge`, `pneuma_graph_update_edge`, `pneuma_graph_delete_edge`, `pneuma_graph_list_edits`, `pneuma_graph_revert_edit`, each authorized per subject like REST.
+- **Explorer layout.** One toolbar row (subject, Explore / History / Suppressions / Verify, search, filters, path, as-of, new node) above a full-height canvas. Clicking a node or relationship opens a details modal at 95% of the window with a grouped action bar; relationships show their direction with an arrow. Double-click, the +/− badge, or the modal expands and collapses a node (collapse removes only what that expansion brought in). Dragging moves only the dragged node and leaves it where it is dropped; "Re-run layout" releases moved nodes. "Remove from view" (also Delete or Backspace on the selection) takes nodes or relationships off the canvas without deleting them. Ids use the dashboards' fixed-width copyable id control.
 - **Settings and metrics.** `Graph.MaxEnumerateNodes` (5000) and `Graph.MaxPathVisited` (500); `pneuma_graph_edits_total{operation,kind}` and `pneuma_graph_suppressed_candidates_total{kind}`.
 
 ### Temporal facts (E15)
@@ -28,6 +29,19 @@ Images are tagged `v0.2.0`; `docker/compose.yaml` and the Helm chart point at th
 - **Metric.** `pneuma_graph_relationships_superseded_total`.
 - **Fixed.** Edge lists (`/v1.0/graph/nodes/{id}/edges`), subgraphs, and the edge tag search used by job deletion read edges from LiteGraph without their tags, so edge provenance, confidence, and the `curated` flag were missing from those reads (and job deletion could remove a curated edge it should have kept).
 - **Fixed.** The C# SDK's `IngestionStageEnum` was missing seven stages the server reports, so listing jobs failed once any job was in one of them.
+
+### Entity resolution (E9)
+
+- **A new `EntityResolution` ingestion stage** runs between ontology canonicalization and graph merge. An extracted entity with no exact name match is matched to the subject's existing nodes of the same type by alias, then by normalized-name similarity (Jaro-Winkler, ignoring titles, life dates, punctuation, and company suffixes, and matching initials and acronyms). At 0.95 or above it resolves; between 0.85 and 0.95 the subject's model decides with the `entity.resolve` prompt; below that a new node is created. A confident "no" is remembered so the pair is never suggested again; an unsure answer creates the node and queues the pair for review. Names that resolve to a node become its aliases (`aliases` and `alias.<name>` tags, reserved from manual edits). Concurrent jobs naming the same new entity create one node within a server process.
+- **Merge nodes.** `POST /v1.0/graph/nodes/{id}/merge` moves a duplicate's relationships and provenance to the target, folds duplicate relationships together, adds the duplicate's names as aliases, and records a revertible `Merge` edit (`409 NotRevertible` when duplicates were folded).
+- **Review queue.** `GET /v1.0/subjects/{id}/entity-resolutions`, `GET /v1.0/entity-resolutions/{id}`, and `POST /v1.0/entity-resolutions/{id}/merge` or `/distinct`. The dashboards' graph workspace gains a Resolution tab, "Merge into…" in node details, and an Aliases row.
+- **Storage, settings, metrics, and surfaces.** New `entityresolutions` table (migration 39, all four databases); an `EntityResolution` settings section (thresholds, model use, candidate count); `pneuma_entity_resolutions_total{method,decision}`; MCP tools `pneuma_graph_merge_nodes`, `pneuma_entity_resolutions_list`, and `pneuma_entity_resolution_decide`; SDK methods in C#, JS, and Python; Postman requests; `docs/ENTITY_RESOLUTION.md`. See `ENTITY_RESOLUTION.md` for the plan.
+
+### Default model and model calls
+
+- **qwen3.5:4b is the default completion model**, replacing gemma3:4b, for new installs (the seeded Ollama runner) and the benchmark harness. It extracts entities, relationship directions, and dates noticeably better while still running on a CPU. Existing installs keep their runners; change the model on the Model Endpoints page.
+- **Thinking is off by default on Ollama.** Classification, summaries, entity resolution, titles, and the other background calls send `think: false`, because a small local reasoning model that thinks first is many times slower (36 s against 4 s on a sample extraction) and no more accurate. Chat thinks when the subject has thinking enabled. Other providers keep their own defaults.
+- **The stack downloads its default models.** `docker/compose.yaml` (and the factory compose) run one-shot `ollama-pull-embedding` and `ollama-pull-completion` containers that pull `nomic-embed-text` and `qwen3.5:4b` into the Ollama volume; the Helm chart runs a post-install and post-upgrade Job for `ollama.models`. Before this a fresh stack had no models and every ingestion job failed.
 
 ### Tamper-evident provenance (E13)
 

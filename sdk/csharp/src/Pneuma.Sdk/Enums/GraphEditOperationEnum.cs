@@ -11,6 +11,8 @@ namespace Pneuma.Sdk.Enums
         /// <summary>The element was updated.</summary>
         Update,
         /// <summary>The element was deleted.</summary>
-        Delete
+        Delete,
+        /// <summary>The node was merged into another node.</summary>
+        Merge
     }
 }

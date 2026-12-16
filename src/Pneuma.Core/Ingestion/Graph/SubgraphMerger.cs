@@ -8,6 +8,7 @@ namespace Pneuma.Core.Ingestion.Graph
     using System.Threading.Tasks;
     using Pneuma.Core.Enums;
     using Pneuma.Core.Graph;
+    using Pneuma.Core.Graph.Resolution;
     using Pneuma.Core.Integrations.Abstractions;
     using Pneuma.Core.Ontologies;
 
@@ -31,6 +32,12 @@ namespace Pneuma.Core.Ingestion.Graph
         /// relationship close the older one it replaces. Null or empty closes nothing.
         /// </summary>
         public List<OntologyRule>? Rules { get; set; } = null;
+
+        /// <summary>
+        /// When true, a candidate with no exact canonical match is also looked up by alias (inside the find-or-create lock)
+        /// before a node is created. The ingestion pipeline sets it when entity resolution is enabled. Default false.
+        /// </summary>
+        public bool UseAliases { get; set; } = false;
 
         /// <summary>The clock used for observed times. Defaults to the system clock; tests may replace it.</summary>
         public Func<DateTime> UtcNow
@@ -131,26 +138,57 @@ namespace Pneuma.Core.Ingestion.Graph
                     continue;
                 }
 
-                GraphNode? existing = await _Graph
-                    .FindNodeByCanonicalAsync(candidate.NodeType, canonical, subjectId, token)
-                    .ConfigureAwait(false);
+                // Entity resolution's decision comes first; a node that has since gone (or belongs elsewhere) is ignored.
+                GraphNode? existing = null;
+                if (!String.IsNullOrEmpty(candidate.ResolvedNodeId))
+                {
+                    GraphNode? resolved = await _Graph.ReadNodeAsync(candidate.ResolvedNodeId!, token).ConfigureAwait(false);
+                    if (resolved != null && !String.IsNullOrEmpty(resolved.Id) && String.Equals(TagOf(resolved, Ontology.TagSubjectId), subjectId, StringComparison.Ordinal))
+                    {
+                        existing = resolved;
+                    }
+                }
 
                 string nodeId;
-                if (existing != null && !String.IsNullOrEmpty(existing.Id))
+                if (existing == null)
                 {
-                    nodeId = existing.Id;
+                    // Find-or-create under a per-entity lock, so concurrent jobs in this server that share an entity create one node.
+                    string normalized = EntityNameNormalizer.Normalize(canonical);
+                    if (normalized.Length == 0) normalized = canonical.Trim().ToLowerInvariant();
+                    using (await EntityResolutionLocks.AcquireAsync(EntityResolutionLocks.EntityKey(tenantId, subjectId, candidate.NodeType, normalized), token).ConfigureAwait(false))
+                    {
+                        existing = await _Graph.FindNodeByCanonicalAsync(candidate.NodeType, canonical, subjectId, token).ConfigureAwait(false);
+                        if ((existing == null || String.IsNullOrEmpty(existing.Id)) && UseAliases)
+                        {
+                            existing = await FindByAliasAsync(candidate.NodeType, subjectId, normalized, EntityNameNormalizer.Normalize(candidate.Name), token).ConfigureAwait(false);
+                        }
+
+                        if (existing == null || String.IsNullOrEmpty(existing.Id))
+                        {
+                            existing = null;
+                            GraphNode node = BuildNode(candidate, canonical, tenantId, subjectId, jobId, sourceNodeId);
+                            EntityAliases.Add(node, new string?[] { candidate.Name, canonical });
+                            GraphNode created = await _Graph.CreateNodeAsync(node, token).ConfigureAwait(false);
+                            nodeId = created.Id;
+                            result.CreatedCount++;
+
+                            if (!String.IsNullOrEmpty(sourceNodeId))
+                            {
+                                await CreateProvenanceEdgeAsync(nodeId, sourceNodeId!, jobId, token).ConfigureAwait(false);
+                            }
+                        }
+                        else
+                        {
+                            nodeId = existing.Id;
+                        }
+                    }
                 }
                 else
                 {
-                    GraphNode node = BuildNode(candidate, canonical, tenantId, subjectId, jobId, sourceNodeId);
-                    GraphNode created = await _Graph.CreateNodeAsync(node, token).ConfigureAwait(false);
-                    nodeId = created.Id;
-
-                    if (!String.IsNullOrEmpty(sourceNodeId))
-                    {
-                        await CreateProvenanceEdgeAsync(nodeId, sourceNodeId!, jobId, token).ConfigureAwait(false);
-                    }
+                    nodeId = existing.Id;
                 }
+
+                if (existing != null) await AddAliasesAsync(existing, tenantId, new string?[] { candidate.Name, canonical }, token).ConfigureAwait(false);
 
                 if (!String.IsNullOrEmpty(candidate.Ref) && !result.RefToId.ContainsKey(candidate.Ref))
                 {
@@ -449,6 +487,57 @@ namespace Pneuma.Core.Ingestion.Graph
         {
             if (edge.Tags != null && edge.Tags.TryGetValue(key, out string? raw) && Int32.TryParse(raw, System.Globalization.NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)) return value;
             return fallback;
+        }
+
+        private async Task<GraphNode?> FindByAliasAsync(string nodeType, string subjectId, string normalizedCanonical, string normalizedName, CancellationToken token)
+        {
+            List<string> forms = new List<string> { normalizedCanonical };
+            if (!String.IsNullOrEmpty(normalizedName) && !String.Equals(normalizedName, normalizedCanonical, StringComparison.Ordinal)) forms.Add(normalizedName);
+            foreach (string form in forms)
+            {
+                string? key = EntityNameNormalizer.AliasKeyForNormalized(form);
+                if (key == null) continue;
+                Dictionary<string, string> tags = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    { Ontology.TagSubjectId, subjectId },
+                    { Ontology.TagNodeType, nodeType },
+                    { key, EntityAliases.AliasKeyValue }
+                };
+                List<GraphNode> hits = await _Graph.SearchNodesByTagsAsync(tags, 1, token).ConfigureAwait(false);
+                GraphNode? hit = hits.FirstOrDefault(n => n != null && !String.IsNullOrEmpty(n.Id));
+                if (hit != null) return hit;
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Record names as aliases of an existing node. Skipped when the node already knows them; otherwise the node is re-read
+        /// under its lock so concurrent jobs do not overwrite each other's aliases.
+        /// </summary>
+        private async Task AddAliasesAsync(GraphNode existing, string tenantId, string?[] names, CancellationToken token)
+        {
+            GraphNode probe = new GraphNode
+            {
+                Id = existing.Id,
+                Name = existing.Name,
+                CanonicalName = existing.CanonicalName,
+                Tags = new Dictionary<string, string>(existing.Tags ?? new Dictionary<string, string>(), StringComparer.Ordinal)
+            };
+            if (!EntityAliases.Add(probe, names)) return;
+
+            using (await EntityResolutionLocks.AcquireAsync(EntityResolutionLocks.NodeKey(tenantId, existing.Id), token).ConfigureAwait(false))
+            {
+                GraphNode? fresh = await _Graph.ReadNodeAsync(existing.Id, token).ConfigureAwait(false);
+                if (fresh == null) return;
+                if (fresh.Tags == null) fresh.Tags = new Dictionary<string, string>();
+                if (EntityAliases.Add(fresh, names)) await _Graph.UpdateNodeAsync(fresh, token).ConfigureAwait(false);
+            }
+        }
+
+        private static string? TagOf(GraphNode node, string key)
+        {
+            if (node.Tags != null && node.Tags.TryGetValue(key, out string? value) && !String.IsNullOrEmpty(value)) return value;
+            return null;
         }
 
         private static GraphNode BuildNode(CandidateNode candidate, string canonical, string tenantId, string subjectId, string jobId, string? sourceNodeId)

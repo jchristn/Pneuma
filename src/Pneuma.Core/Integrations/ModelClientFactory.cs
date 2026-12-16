@@ -9,6 +9,7 @@ namespace Pneuma.Core.Integrations
     using Pneuma.Core.Models;
     using PolyPrompt.Auth;
     using PolyPrompt.Clients;
+    using PolyPrompt.Models;
     using SyslogLogging;
 
     /// <summary>
@@ -34,6 +35,21 @@ namespace Pneuma.Core.Integrations
         #endregion
 
         #region Public-Methods
+
+        /// <summary>
+        /// The reasoning effort for a call that should (or should not) let the model think. Ollama clients default to
+        /// thinking off; turning it on sends <c>think: true</c>. Other providers get null (their own default).
+        /// </summary>
+        /// <param name="runner">Model runner.</param>
+        /// <param name="thinking">Whether the model should think before answering.</param>
+        /// <returns>The reasoning effort to put on the call's options, or null to leave the client default.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="runner"/> is null.</exception>
+        public static ReasoningEffort? ThinkingFor(ModelRunner runner, bool thinking)
+        {
+            if (runner == null) throw new ArgumentNullException(nameof(runner));
+            if (!thinking || !IsOllama(runner)) return null;
+            return new ReasoningEffort(ReasoningEffortLevel.Medium) { OllamaThink = "true" };
+        }
 
         /// <summary>
         /// Create a PolyPrompt completion client (chat, tool chat, generation) for a model runner, applying its
@@ -110,6 +126,12 @@ namespace Pneuma.Core.Integrations
             // per-stage timeout (StageTimeoutSeconds, whose cancellation token is passed to the call); query calls
             // are bounded by the request lifecycle.
             client.TimeoutMs = Math.Max(runner.MaximumTimeoutMs, _MinimumCallTimeoutMs);
+
+            // Thinking is off by default on Ollama: Pneuma's model calls (classification, summaries, entity
+            // resolution, titles) want a direct answer, and a small local reasoning model thinking first is many
+            // times slower and no more accurate. Chat turns thinking back on per call (see ThinkingFor). Other
+            // providers keep their own default, since some reject a reasoning field on non-reasoning models.
+            if (IsOllama(runner)) client.Defaults.ReasoningEffort = new ReasoningEffort(ReasoningEffortLevel.Minimal);
             return client;
         }
 
@@ -190,6 +212,11 @@ namespace Pneuma.Core.Integrations
         #endregion
 
         #region Private-Methods
+
+        private static bool IsOllama(ModelRunner runner)
+        {
+            return runner.Provider == ModelRunnerProviderEnum.Ollama || runner.Provider == ModelRunnerProviderEnum.OllamaCloud;
+        }
 
         private static HttpClient CreateHttpClient(ModelRunner runner)
         {

@@ -311,6 +311,12 @@ namespace Pneuma.Core.Database.Sqlite.Queries
                     "CREATE INDEX IF NOT EXISTS idx_audit_unsealed ON audit (sequence, createdutc, id);",
                     "ALTER TABLE ingestionjobs ADD COLUMN sourcesha256 TEXT;"
                 }));
+                list.Add(new SchemaMigration(39, "Add entity resolution outcomes", new List<string>
+                {
+                    "CREATE TABLE IF NOT EXISTS entityresolutions (id TEXT PRIMARY KEY, tenantid TEXT NOT NULL, subjectid TEXT NOT NULL, jobid TEXT, nodetype TEXT NOT NULL, candidatename TEXT NOT NULL, normalizedname TEXT NOT NULL, creatednodeid TEXT, matchednodeid TEXT, matchednodename TEXT, score REAL NOT NULL DEFAULT 0, method TEXT NOT NULL, decision TEXT NOT NULL, reason TEXT, editid TEXT, decidedbyuserid TEXT, decidedutc TEXT, createdutc TEXT NOT NULL, lastupdateutc TEXT NOT NULL);",
+                    "CREATE INDEX IF NOT EXISTS idx_entityresolutions_subject ON entityresolutions (tenantid, subjectid, decision, createdutc);",
+                    "CREATE INDEX IF NOT EXISTS idx_entityresolutions_job ON entityresolutions (tenantid, jobid);"
+                }));
                 return list;
             }
         }

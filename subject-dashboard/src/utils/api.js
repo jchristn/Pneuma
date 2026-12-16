@@ -247,6 +247,28 @@ class ApiClient {
     return this._request('DELETE', `/v1.0/graph/suppressions/${encodeURIComponent(suppressionId)}`);
   }
 
+  mergeGraphNode(nodeId, intoNodeId, reason = null) {
+    return this._request('POST', `/v1.0/graph/nodes/${encodeURIComponent(nodeId)}/merge`, { body: { intoNodeId, reason } });
+  }
+
+  listEntityResolutions(subjectId, { decision = null, skip = 0, maxResults = 100 } = {}) {
+    const query = { skip, maxResults };
+    if (decision) query.decision = decision;
+    return this._request('GET', `/v1.0/subjects/${encodeURIComponent(subjectId)}/entity-resolutions`, { query });
+  }
+
+  getEntityResolution(resolutionId) {
+    return this._request('GET', `/v1.0/entity-resolutions/${encodeURIComponent(resolutionId)}`);
+  }
+
+  mergeEntityResolution(resolutionId, reason = null) {
+    return this._request('POST', `/v1.0/entity-resolutions/${encodeURIComponent(resolutionId)}/merge`, { body: { reason } });
+  }
+
+  markEntityResolutionDistinct(resolutionId, reason = null) {
+    return this._request('POST', `/v1.0/entity-resolutions/${encodeURIComponent(resolutionId)}/distinct`, { body: { reason } });
+  }
+
   verifySubjectProvenance(subjectId, { skip = 0, maxResults = 50 } = {}) {
     return this._request('POST', `/v1.0/subjects/${encodeURIComponent(subjectId)}/provenance/verify`, { query: { skip, maxResults } });
   }

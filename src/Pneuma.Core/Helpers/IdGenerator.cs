@@ -168,6 +168,10 @@ namespace Pneuma.Core.Helpers
         /// <returns>Identifier.</returns>
         public static string GenerateGraphSuppressionId() => Generate(Constants.GraphSuppressionPrefix);
 
+        /// <summary>Generate an entity resolution record identifier.</summary>
+        /// <returns>Identifier.</returns>
+        public static string GenerateEntityResolutionId() => Generate(Constants.EntityResolutionPrefix);
+
         /// <summary>Generate a request history entry identifier.</summary>
         /// <returns>Request history identifier.</returns>
         public static string GenerateRequestHistoryId() => Generate(Constants.RequestHistoryPrefix);

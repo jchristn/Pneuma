@@ -8,11 +8,13 @@ import {
   errorText,
   formatPeriod,
   formatUtc,
+  isAliasKey,
   isClosed,
   isCurated,
   isStructuralEdge,
   isSystemNode,
   looksLikeId,
+  nodeAliases,
   shortId,
   splitTags,
   tagValue,
@@ -69,7 +71,8 @@ function Section({ title, tip, count, children }) {
 function TagList({ tags, omit = [] }) {
   const { t } = useTranslation();
   const { reserved, editable } = splitTags(tags);
-  const shownReserved = reserved.filter((r) => !omit.includes(r.key.toLowerCase()));
+  // alias.<normalized name> keys are left out: the node's Aliases fact shows the names.
+  const shownReserved = reserved.filter((r) => !omit.includes(r.key.toLowerCase()) && !isAliasKey(r.key));
   return (
     <Section title={t('graph.tags')} count={editable.length}>
       {editable.length === 0 ? <p className="gx-hint">{t('graph.noTags')}</p> : (
@@ -254,6 +257,7 @@ function GraphDetailsModal({
   onCollapse,
   onEditNode,
   onDeleteNode,
+  onMergeNode,
   onNewEdge,
   onEditEdge,
   onDeleteEdge,
@@ -382,6 +386,10 @@ function GraphDetailsModal({
     { key: 'from', icon: 'path', label: t('graph.pathFromHere'), onClick: () => onPathFrom(n) },
     { key: 'to', icon: 'path', label: t('graph.pathToHere'), onClick: () => onPathTo(n) }
   ];
+  if (!system && onMergeNode) {
+    moreItems.push({ key: 'merge', icon: 'merge', label: t('graph.mergeInto'), onClick: () => onMergeNode(n) });
+  }
+  const aliases = nodeAliases(n);
   const footer = (
     <div className="gx-actionbar">
       <div className="gx-actionbar-start">
@@ -427,6 +435,13 @@ function GraphDetailsModal({
             key: 'labels',
             label: t('graph.labels'),
             value: (n.labels || []).length ? (n.labels || []).map((l) => <span key={l} className="gx-label-chip">{l}</span>) : '—'
+          },
+          {
+            key: 'aliases',
+            label: t('graph.aliases'),
+            tip: t('graph.aliasesTip'),
+            wide: true,
+            value: aliases.length ? aliases.map((a) => <span key={a} className="gx-label-chip">{a}</span>) : ''
           },
           { key: 'id', label: t('graph.id'), wide: true, value: <CopyId value={n.id} /> }
         ]} />

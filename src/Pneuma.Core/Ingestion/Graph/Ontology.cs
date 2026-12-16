@@ -141,6 +141,10 @@ namespace Pneuma.Core.Ingestion.Graph
         public const string TagObservedUtc = "observedUtc";
         /// <summary>The relationship that replaced this one under a one-at-a-time ontology rule.</summary>
         public const string TagSupersededBy = "supersededBy";
+        /// <summary>Node tag holding the node's alias display names as a JSON array (entity resolution).</summary>
+        public const string TagAliases = "aliases";
+        /// <summary>Prefix of a node's alias key tags: <c>alias.&lt;normalized name&gt;</c> = <c>true</c>, found by exact tag search.</summary>
+        public const string AliasTagPrefix = "alias.";
 
         #endregion
 

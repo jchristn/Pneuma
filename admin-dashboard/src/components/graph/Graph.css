@@ -839,6 +839,8 @@ span.gx-source-link { color: var(--gx-text); }
 .gx-confirm-message { margin: 0; }
 .gx-filter-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .gx-filter-row .gx-field { min-width: 260px; }
+.gx-row-actions { display: inline-flex; flex-wrap: nowrap; gap: 6px; }
+.gx-truncate { display: inline-block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .gx-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .gx-pager-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .gx-snapshots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }

@@ -8,6 +8,7 @@ namespace Pneuma.Server
     using Pneuma.Core.Database;
     using Pneuma.Core.Graph;
     using Pneuma.Core.Graph.Curation;
+    using Pneuma.Core.Graph.Resolution;
     using Pneuma.Core.Ingestion.Deletion;
     using Pneuma.Core.Ingestion.Pipeline;
     using Pneuma.Core.Ingestion.Prompts;
@@ -68,6 +69,7 @@ namespace Pneuma.Server
         private readonly LinkRefreshService _LinkRefresh;
         private readonly AuditChainSealer _AuditSealer;
         private readonly GraphCurationService _GraphCuration;
+        private readonly EntityResolutionReviewService _EntityResolutionReview;
         private readonly GraphExplorerService _GraphExplorer;
         private volatile bool _StartupComplete = false;
         private readonly string _Header = "[PneumaServer] ";
@@ -164,6 +166,7 @@ namespace Pneuma.Server
             _LinkRefresh = new LinkRefreshService(_Database, _CrawlHttp, _Settings.LinkRefresh, _Logging);
             _AuditSealer = new AuditChainSealer(_Database, _Settings.Audit, _Logging);
             _GraphCuration = new GraphCurationService(_Database, _GraphFactory);
+            _EntityResolutionReview = new EntityResolutionReviewService(_Database, _GraphCuration);
             _GraphExplorer = new GraphExplorerService(_Database, _GraphFactory, _Settings.Graph);
 
             WebserverSettings webserverSettings = new WebserverSettings(
@@ -294,7 +297,7 @@ namespace Pneuma.Server
             new ModelRunnerRoutes(_Database, _Authorization, _ModelHealth, modelValidation, _Authentication.Cipher).Register(_Server);
             new PromptRoutes(_Database, _Authorization).Register(_Server);
             new GraphRoutes(_Database, _Authorization, _GraphFactory).Register(_Server);
-            new GraphEditRoutes(_Database, _Authorization, _GraphCuration, _GraphExplorer).Register(_Server);
+            new GraphEditRoutes(_Database, _Authorization, _GraphCuration, _GraphExplorer, _EntityResolutionReview).Register(_Server);
             SourceVerifier sourceVerifier = new SourceVerifier(_Database, _Blobs, _GraphFactory);
             AuditChainVerifier auditChainVerifier = new AuditChainVerifier(_Database);
             new ProvenanceRoutes(_Database, _Authorization, sourceVerifier, auditChainVerifier).Register(_Server);
@@ -320,7 +323,7 @@ namespace Pneuma.Server
             // The eval worker processes queued runs; its EvalService is gate-aware so background eval yields to
             // interactive query/chat traffic. Started from Start() with the server's lifetime token.
             _EvalWorker = new EvalWorkerService(_Database, new EvalService(_Database, groundedQuery, _Logging, _ModelRunnerGate), _Logging);
-            new McpRoutes(_Database, _Authorization, _Search, _Collections, _Settings.Retrieval.DefaultCollectionId, _GraphFactory, groundedQuery, _ModelRunnerGate, _Logging, _Settings, _ModelHealth, _Concurrency, _Blobs, new McpCrawlTools(_Database, _Crawlers, _CrawlPlans, _CrawlSync, _CrawlScheduler), _LinkRefresh, new McpOntologyTools(_Database, classificationCache, _Settings.Ontology), new McpWizardTools(subjectWizard, subjectWizardCommit, _Authorization), new McpCurationTools(_Database, _Authorization, _GraphCuration, _GraphExplorer, sourceVerifier, auditChainVerifier)).Register(_Server);
+            new McpRoutes(_Database, _Authorization, _Search, _Collections, _Settings.Retrieval.DefaultCollectionId, _GraphFactory, groundedQuery, _ModelRunnerGate, _Logging, _Settings, _ModelHealth, _Concurrency, _Blobs, new McpCrawlTools(_Database, _Crawlers, _CrawlPlans, _CrawlSync, _CrawlScheduler), _LinkRefresh, new McpOntologyTools(_Database, classificationCache, _Settings.Ontology), new McpWizardTools(subjectWizard, subjectWizardCommit, _Authorization), new McpCurationTools(_Database, _Authorization, _GraphCuration, _GraphExplorer, sourceVerifier, auditChainVerifier, _EntityResolutionReview)).Register(_Server);
             PneumaToolExecutor toolExecutor = new PneumaToolExecutor(_Database, _Authorization, _Search, _Collections, _Settings.Retrieval.DefaultCollectionId, _GraphFactory, groundedQuery, _Concurrency);
             AgenticChatService agenticChat = new AgenticChatService(_Database, groundedQuery, toolExecutor, _Authentication.Cipher, _Settings.Retrieval.ChatMaxToolIterations, _Logging, _Telemetry);
             new ChatRoutes(_Authorization, agenticChat, _ModelRunnerGate, _Logging).Register(_Server);

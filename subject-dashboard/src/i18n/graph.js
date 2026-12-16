@@ -9,6 +9,7 @@ export const graphEn = {
     explorer: 'Explore',
     history: 'History',
     suppressions: 'Suppressions',
+    resolution: 'Resolution',
     verify: 'Verify'
   },
 
@@ -131,6 +132,8 @@ export const graphEn = {
   content: 'Content',
   labels: 'Labels',
   labelsPlaceholder: 'Comma-separated',
+  aliases: 'Aliases',
+  aliasesTip: 'Other names this node is known by: names ingestion resolved to it and the names of nodes merged into it.',
   tags: 'Tags',
   noTags: 'No tags.',
   reservedTags: 'Managed by Pneuma (read-only)',
@@ -248,6 +251,10 @@ export const graphEn = {
   revertMessageCreate: 'Revert this create? The entity is deleted.',
   revertMessageUpdate: 'Revert this update? The entity goes back to its earlier values.',
   revertMessageDelete: 'Revert this delete? The node is re-created with a new ID, with those of its edges whose other end still exists, and its suppression is lifted.',
+  revertMessageMerge: 'Revert this merge? The merged node is re-created with a new ID, its relationships move back to it, and the node it was merged into goes back to its earlier values. A merge that folded relationships into existing ones cannot be reverted.',
+  mergedEdit: 'Merged “{{source}}” into “{{target}}”',
+  mergeSummary: 'Merge',
+  mergeCounts: 'relationships: {{moved}} moved, {{consolidated}} consolidated, {{dropped}} dropped',
   pageRange: '{{from}}–{{to}} of {{total}}',
   pageSize: 'Rows',
   previous: 'Previous',
@@ -262,6 +269,42 @@ export const graphEn = {
   lift: 'Lift',
   liftTitle: 'Lift suppression',
   liftMessage: 'Lift the suppression of {{what}}? The next ingestion may re-create it.',
+
+  // merge
+  merge: 'Merge',
+  mergeInto: 'Merge into…',
+  mergeTitle: 'Merge “{{name}}”',
+  mergeTarget: 'Merge into',
+  mergePickHint: 'Choose the node “{{name}}” is the same as. Its relationships move to that node and “{{name}}” is deleted.',
+  mergeMessage: '“{{source}}” will be merged into “{{target}}”: its relationships move to “{{target}}”, its names become aliases of “{{target}}”, and “{{source}}” is deleted.',
+  mergeTypeDiffers: 'The nodes have different types ({{source}} and {{target}}); the merged node keeps the type {{target}}.',
+  merged: 'Merged “{{source}}” into “{{target}}”.',
+
+  // entity resolution
+  resolutionsIntro: 'Names ingestion matched to existing nodes. Pairs it was unsure about wait for review: merge them, or mark them as not the same so they are not suggested again.',
+  noResolutions: 'No resolution records.',
+  noResolutionsReview: 'Nothing waiting for review.',
+  resolutionCandidate: 'Extracted name',
+  resolutionMatched: 'Matched node',
+  resolutionScore: 'Score',
+  resolutionMethod: 'Method',
+  resolutionDecision: 'Decision',
+  resolutionMethodLabel: {
+    Alias: 'Alias',
+    Similarity: 'Similarity',
+    Model: 'Model',
+    Manual: 'Manual'
+  },
+  resolutionDecisionLabel: {
+    Review: 'Review',
+    Merged: 'Merged',
+    Distinct: 'Distinct'
+  },
+  notTheSame: 'Not the same',
+  resolutionMergeTitle: 'Merge the pair',
+  resolutionMergeMessage: 'The node created for “{{candidate}}” will be merged into “{{matched}}”: its relationships move to “{{matched}}”, its names become aliases of “{{matched}}”, and it is deleted.',
+  resolutionDistinctTitle: 'Not the same',
+  resolutionDistinctMessage: '“{{candidate}}” and “{{matched}}” will be recorded as different entities. The pair will not be suggested again.',
 
   // verify sources
   verifySources: 'Verify sources',

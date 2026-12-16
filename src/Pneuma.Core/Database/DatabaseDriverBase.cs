@@ -151,6 +151,9 @@ namespace Pneuma.Core.Database
         /// <summary>Graph suppression methods.</summary>
         public IGraphSuppressionMethods GraphSuppressions { get; protected set; } = null!;
 
+        /// <summary>Entity resolution outcome methods (the review queue and remembered decisions).</summary>
+        public IEntityResolutionMethods EntityResolutions { get; protected set; } = null!;
+
         /// <summary>Named lease methods for singleton work across server instances.</summary>
         public ILeaseMethods Leases { get; protected set; } = null!;
 

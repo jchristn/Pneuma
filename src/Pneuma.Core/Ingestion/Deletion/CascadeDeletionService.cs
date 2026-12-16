@@ -75,6 +75,9 @@ namespace Pneuma.Core.Ingestion.Deletion
 
             await CleanupJobExternalsAsync(job, token).ConfigureAwait(false);
 
+            // The job's entity resolution outcomes go with it, except the "not the same" decisions a person made.
+            await TryExternalAsync(() => _Db.EntityResolutions.DeleteByJobAsync(tenantId, job.Id, false, token)).ConfigureAwait(false);
+
             // Job events and the job row are removed together so a failure can never leave one without the other.
             await _Db.IngestionJobs.DeleteWithEventsAsync(tenantId, job.Id, token).ConfigureAwait(false);
         }
@@ -157,6 +160,7 @@ namespace Pneuma.Core.Ingestion.Deletion
             await TryExternalAsync(() => _Db.SubjectQuestions.DeleteBySubjectAsync(tenantId, subjectId, token)).ConfigureAwait(false);
             await TryExternalAsync(() => _Db.GraphEdits.DeleteBySubjectAsync(tenantId, subjectId, token)).ConfigureAwait(false);
             await TryExternalAsync(() => _Db.GraphSuppressions.DeleteBySubjectAsync(tenantId, subjectId, token)).ConfigureAwait(false);
+            await TryExternalAsync(() => _Db.EntityResolutions.DeleteBySubjectAsync(tenantId, subjectId, token)).ConfigureAwait(false);
 
             // Remove the subject's per-subject prompt overrides.
             await TryExternalAsync(() => _Db.SubjectPrompts.DeleteBySubjectAsync(tenantId, subjectId, token)).ConfigureAwait(false);

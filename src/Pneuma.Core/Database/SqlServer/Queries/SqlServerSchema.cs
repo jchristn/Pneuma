@@ -311,6 +311,12 @@ namespace Pneuma.Core.Database.SqlServer.Queries
                     "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_audit_unsealed' AND object_id = OBJECT_ID(N'dbo.audit')) CREATE INDEX idx_audit_unsealed ON dbo.audit (sequence, createdutc, id);",
                     "IF COL_LENGTH('dbo.ingestionjobs', 'sourcesha256') IS NULL ALTER TABLE dbo.ingestionjobs ADD sourcesha256 NVARCHAR(64) NULL;"
                 }));
+                list.Add(new SchemaMigration(39, "Add entity resolution outcomes", new List<string>
+                {
+                    "IF OBJECT_ID(N'dbo.entityresolutions', N'U') IS NULL CREATE TABLE dbo.entityresolutions (id NVARCHAR(64) PRIMARY KEY, tenantid NVARCHAR(64) NOT NULL, subjectid NVARCHAR(64) NOT NULL, jobid NVARCHAR(64), nodetype NVARCHAR(256) NOT NULL, candidatename NVARCHAR(512) NOT NULL, normalizedname NVARCHAR(512) NOT NULL, creatednodeid NVARCHAR(128), matchednodeid NVARCHAR(128), matchednodename NVARCHAR(512), score FLOAT NOT NULL DEFAULT 0, method NVARCHAR(16) NOT NULL, decision NVARCHAR(16) NOT NULL, reason NVARCHAR(MAX), editid NVARCHAR(64), decidedbyuserid NVARCHAR(64), decidedutc NVARCHAR(32), createdutc NVARCHAR(32) NOT NULL, lastupdateutc NVARCHAR(32) NOT NULL);",
+                    "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_entityresolutions_subject' AND object_id = OBJECT_ID(N'dbo.entityresolutions')) CREATE INDEX idx_entityresolutions_subject ON dbo.entityresolutions (tenantid, subjectid, decision, createdutc);",
+                    "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_entityresolutions_job' AND object_id = OBJECT_ID(N'dbo.entityresolutions')) CREATE INDEX idx_entityresolutions_job ON dbo.entityresolutions (tenantid, jobid);"
+                }));
                 return list;
             }
         }

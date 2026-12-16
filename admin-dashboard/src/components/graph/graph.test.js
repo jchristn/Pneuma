@@ -18,9 +18,12 @@ import {
   enumeration,
   errorText,
   formatPeriod,
+  isAliasKey,
   isClosed,
   isCurated,
   isReservedTag,
+  mergeSummary,
+  nodeAliases,
   isValidPartialDate,
   isValidRange,
   parseLabels,
@@ -270,5 +273,63 @@ describe('looksLikeId', () => {
     expect(looksLikeId('0.950')).toBe(false);
     expect(looksLikeId('2026-12-16T17:00:39.348Z')).toBe(false);
     expect(looksLikeId('true')).toBe(false);
+  });
+});
+
+describe('entity-resolution aliases', () => {
+  it('treats aliases and alias.* keys as reserved', () => {
+    expect(isReservedTag('aliases')).toBe(true);
+    expect(isReservedTag('Aliases')).toBe(true);
+    expect(isReservedTag('alias.ibm')).toBe(true);
+    expect(isReservedTag('ALIAS.International Business Machines')).toBe(true);
+    expect(isReservedTag('aliasNote')).toBe(false);
+    expect(isReservedTag('alias')).toBe(false);
+    expect(isAliasKey('alias.ibm')).toBe(true);
+    expect(isAliasKey('aliases')).toBe(false);
+  });
+
+  it('keeps alias tags out of the editable set and out of saved tags', () => {
+    const { reserved, editable } = splitTags({ topic: 'x', aliases: '["IBM"]', 'alias.ibm': 'true' });
+    expect(editable.map((r) => r.key)).toEqual(['topic']);
+    expect(reserved.map((r) => r.key)).toEqual(['alias.ibm', 'aliases']);
+    expect(rowsToTags([{ key: 'alias.x', value: 'true' }, { key: 'aliases', value: '[]' }, { key: 'k', value: 'v' }])).toEqual({ k: 'v' });
+  });
+
+  it('reads display names from the aliases tag', () => {
+    const node = { name: 'IBM', tags: { aliases: '["IBM", "International Business Machines", " I.B.M. ", "", "international business machines", 7]' } };
+    expect(nodeAliases(node)).toEqual(['International Business Machines', 'I.B.M.']);
+    expect(nodeAliases({ name: 'A', tags: { Aliases: '["B"]' } })).toEqual(['B']);
+    expect(nodeAliases({ name: 'A', tags: { aliases: ['B', 'A'] } })).toEqual(['B']);
+  });
+
+  it('ignores missing or garbage aliases', () => {
+    expect(nodeAliases(null)).toEqual([]);
+    expect(nodeAliases({ name: 'A' })).toEqual([]);
+    expect(nodeAliases({ name: 'A', tags: {} })).toEqual([]);
+    expect(nodeAliases({ name: 'A', tags: { aliases: '' } })).toEqual([]);
+    expect(nodeAliases({ name: 'A', tags: { aliases: 'not json' } })).toEqual([]);
+    expect(nodeAliases({ name: 'A', tags: { aliases: '{"name":"B"}' } })).toEqual([]);
+    expect(nodeAliases({ name: 'A', tags: { aliases: '"B"' } })).toEqual([]);
+    expect(nodeAliases({ name: 'A', tags: { aliases: '[null, {}, ["B"]]' } })).toEqual([]);
+  });
+});
+
+describe('mergeSummary', () => {
+  it('names both nodes and counts the relationships of a merge', () => {
+    const edit = {
+      operation: 'Merge',
+      entityId: 'target-id',
+      beforeJson: JSON.stringify({ source: { id: 's', name: 'I.B.M.' }, sourceEdges: [], target: { id: 'target-id', name: 'IBM (old)' } }),
+      afterJson: JSON.stringify({ target: { id: 'target-id', name: 'IBM' }, movedEdgeIds: ['a', 'b'], consolidatedEdgeIds: ['c'], droppedEdgeIds: [] })
+    };
+    expect(mergeSummary(edit)).toEqual({ source: 'I.B.M.', target: 'IBM', moved: 2, consolidated: 1, dropped: 0 });
+  });
+
+  it('is null for other operations and tolerates bad snapshots', () => {
+    expect(mergeSummary({ operation: 'Delete' })).toBeNull();
+    expect(mergeSummary(null)).toBeNull();
+    expect(mergeSummary({ operation: 'Merge', entityId: 'n1', beforeJson: 'garbage', afterJson: null }))
+      .toEqual({ source: '', target: 'n1', moved: 0, consolidated: 0, dropped: 0 });
+    expect(mergeSummary({ operation: 'Merge', entityId: 'n1', beforeJson: { source: { canonicalName: 'ibm' }, target: { name: 'IBM' } } }).source).toBe('ibm');
   });
 });

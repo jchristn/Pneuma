@@ -47,6 +47,7 @@ namespace Pneuma.Core.Observability
         private static readonly ConcurrentDictionary<string, long> _IngestionRetired = new ConcurrentDictionary<string, long>();
         private static readonly ConcurrentDictionary<string, long> _GraphEdits = new ConcurrentDictionary<string, long>();
         private static readonly ConcurrentDictionary<string, long> _GraphSuppressedCandidates = new ConcurrentDictionary<string, long>();
+        private static readonly ConcurrentDictionary<string, long> _EntityResolutions = new ConcurrentDictionary<string, long>();
         private static readonly ConcurrentDictionary<string, long> _GraphSuperseded = new ConcurrentDictionary<string, long>();
         private static readonly ConcurrentDictionary<string, long> _AuditSealed = new ConcurrentDictionary<string, long>();
         private static readonly ConcurrentDictionary<string, long> _AuditChainVerifications = new ConcurrentDictionary<string, long>();
@@ -140,6 +141,15 @@ namespace Pneuma.Core.Observability
         {
             string key = "operation=\"" + Escape(operation) + "\",kind=\"" + Escape(kind) + "\"";
             _GraphEdits.AddOrUpdate(key, 1, (k, existing) => existing + 1);
+        }
+
+        /// <summary>Record one entity resolution outcome (a non-exact match, a Distinct judgement, a queued pair, or a person's decision).</summary>
+        /// <param name="method">Alias, Similarity, Model, or Manual.</param>
+        /// <param name="decision">Merged, Distinct, or Review.</param>
+        public static void RecordEntityResolution(string method, string decision)
+        {
+            string key = "method=\"" + Escape(method) + "\",decision=\"" + Escape(decision) + "\"";
+            _EntityResolutions.AddOrUpdate(key, 1, (k, existing) => existing + 1);
         }
 
         /// <summary>Record extracted candidates ingestion skipped because a person suppressed them.</summary>
@@ -425,6 +435,7 @@ namespace Pneuma.Core.Observability
             AppendCounterFamily(sb, "pneuma_ingestion_retired_total", "Output removed from earlier versions of links and from failed attempts, by kind", _IngestionRetired);
             AppendCounterFamily(sb, "pneuma_graph_edits_total", "Graph curation edits by operation and element kind", _GraphEdits);
             AppendCounterFamily(sb, "pneuma_graph_suppressed_candidates_total", "Extracted candidates ingestion skipped because a person suppressed them, by kind", _GraphSuppressedCandidates);
+            AppendCounterFamily(sb, "pneuma_entity_resolutions_total", "Entity resolution outcomes by method and decision", _EntityResolutions);
             AppendCounterFamily(sb, "pneuma_graph_relationships_superseded_total", "Relationships ingestion closed because a newer one replaced them under a one-at-a-time ontology rule", _GraphSuperseded);
             AppendCounterFamily(sb, "pneuma_audit_records_sealed_total", "Audit records sealed into the tamper-evident hash chain", _AuditSealed);
             AppendCounterFamily(sb, "pneuma_audit_chain_verifications_total", "Audit chain verifications by result", _AuditChainVerifications);

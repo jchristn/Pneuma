@@ -2,6 +2,7 @@ namespace Pneuma.Core.Ingestion.Stages
 {
     using System;
     using System.Collections.Generic;
+    using Pneuma.Core.Graph.Resolution;
     using Pneuma.Core.Ingestion.Graph;
     using Pneuma.Core.Ingestion.Models;
     using Pneuma.Core.Integrations.Models;
@@ -30,6 +31,12 @@ namespace Pneuma.Core.Ingestion.Stages
 
         /// <summary>The subject's curator suppressions, loaded by the graph merge stage and reused by relationship consolidation.</summary>
         public GraphSuppressionSet? Suppressions { get; set; } = null;
+
+        /// <summary>
+        /// Entity resolution outcomes waiting for the graph merge, which fills in the nodes it created and stores them.
+        /// Empty when entity resolution is off or found nothing beyond exact matches.
+        /// </summary>
+        public List<PendingEntityResolution> EntityResolutions { get; set; } = new List<PendingEntityResolution>();
 
         /// <summary>The extracted semantic cells (cell extraction).</summary>
         public List<ExtractedCell> Cells { get; set; } = new List<ExtractedCell>();

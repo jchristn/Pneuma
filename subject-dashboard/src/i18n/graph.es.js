@@ -9,6 +9,7 @@ export const graphEs = {
     explorer: 'Explorar',
     history: 'Historial',
     suppressions: 'Supresiones',
+    resolution: 'Resolución',
     verify: 'Verificar'
   },
 
@@ -127,6 +128,8 @@ export const graphEs = {
   content: 'Contenido',
   labels: 'Etiquetas',
   labelsPlaceholder: 'Separadas por comas',
+  aliases: 'Alias',
+  aliasesTip: 'Otros nombres con los que se conoce este nodo: nombres que la ingesta resolvió hacia él y nombres de nodos fusionados en él.',
   tags: 'Atributos',
   noTags: 'Sin atributos.',
   reservedTags: 'Gestionados por Pneuma (solo lectura)',
@@ -241,6 +244,10 @@ export const graphEs = {
   revertMessageCreate: '¿Revertir esta creación? La entidad se elimina.',
   revertMessageUpdate: '¿Revertir esta actualización? La entidad vuelve a sus valores anteriores.',
   revertMessageDelete: '¿Revertir esta eliminación? El nodo se vuelve a crear con un ID nuevo, junto con las aristas cuyo otro extremo aún existe, y se levanta su supresión.',
+  revertMessageMerge: '¿Revertir esta fusión? El nodo fusionado se vuelve a crear con un ID nuevo, sus relaciones vuelven a él y el nodo en que se fusionó recupera sus valores anteriores. Una fusión que consolidó relaciones con otras existentes no se puede revertir.',
+  mergedEdit: '«{{source}}» fusionado en «{{target}}»',
+  mergeSummary: 'Fusión',
+  mergeCounts: 'relaciones: {{moved}} movidas, {{consolidated}} consolidadas, {{dropped}} descartadas',
   pageRange: '{{from}}–{{to}} de {{total}}',
   pageSize: 'Filas',
   previous: 'Anterior',
@@ -254,6 +261,40 @@ export const graphEs = {
   lift: 'Levantar',
   liftTitle: 'Levantar supresión',
   liftMessage: '¿Levantar la supresión de {{what}}? La próxima ingesta puede volver a crearlo.',
+
+  merge: 'Fusionar',
+  mergeInto: 'Fusionar en…',
+  mergeTitle: 'Fusionar «{{name}}»',
+  mergeTarget: 'Fusionar en',
+  mergePickHint: 'Elija el nodo que es el mismo que «{{name}}». Sus relaciones pasan a ese nodo y «{{name}}» se elimina.',
+  mergeMessage: '«{{source}}» se fusionará en «{{target}}»: sus relaciones pasan a «{{target}}», sus nombres se convierten en alias de «{{target}}» y «{{source}}» se elimina.',
+  mergeTypeDiffers: 'Los nodos tienen tipos distintos ({{source}} y {{target}}); el nodo fusionado conserva el tipo {{target}}.',
+  merged: '«{{source}}» se fusionó en «{{target}}».',
+
+  resolutionsIntro: 'Nombres que la ingesta asoció con nodos existentes. Los pares de los que no estaba segura esperan revisión: fusiónelos o márquelos como distintos para que no se vuelvan a sugerir.',
+  noResolutions: 'No hay registros de resolución.',
+  noResolutionsReview: 'No hay nada pendiente de revisión.',
+  resolutionCandidate: 'Nombre extraído',
+  resolutionMatched: 'Nodo asociado',
+  resolutionScore: 'Puntuación',
+  resolutionMethod: 'Método',
+  resolutionDecision: 'Decisión',
+  resolutionMethodLabel: {
+    Alias: 'Alias',
+    Similarity: 'Similitud',
+    Model: 'Modelo',
+    Manual: 'Manual'
+  },
+  resolutionDecisionLabel: {
+    Review: 'En revisión',
+    Merged: 'Fusionado',
+    Distinct: 'Distinto'
+  },
+  notTheSame: 'No son el mismo',
+  resolutionMergeTitle: 'Fusionar el par',
+  resolutionMergeMessage: 'El nodo creado para «{{candidate}}» se fusionará en «{{matched}}»: sus relaciones pasan a «{{matched}}», sus nombres se convierten en alias de «{{matched}}» y se elimina.',
+  resolutionDistinctTitle: 'No son el mismo',
+  resolutionDistinctMessage: '«{{candidate}}» y «{{matched}}» se registrarán como entidades distintas. El par no se volverá a sugerir.',
 
   verifySources: 'Verificar fuentes',
   verifying: 'Verificando…',

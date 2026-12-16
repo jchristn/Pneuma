@@ -209,7 +209,7 @@ carry `trigger` (`Submit`, `Reingest`, `Refresh`, or `Crawl`). The server's `Lin
 
 **Ingestion labels & tags.** Operator-supplied `labels` (plain strings) and `tags` (key/value) on link submission are stamped onto every chunk the link produces and onto its source graph node. Each label `L` is stored as a distinct chunk tag `label:L` (so a chunk can carry several labels at once), and the detected document type is exposed the same way; tags are stored verbatim (reserved provenance keys — `litegraphNodeId`, `linkId`, `tenantId`, `subjectId`, `jobId`, `sourceUrl`, `documentType`, and any `label:*` — are never overwritten). A query/chat/search `metadataFilter` then scopes retrieval to them: a required label matches with an equals condition on its `label:L` tag; a required tag matches by key/value.
 
-Ingestion stages, each written to the log with a descriptive message and duration, run in two phases. **Categorization:** ContentRetrieval → TypeDetection → CellExtraction → Classification (ontology mapping). **Hydration:** OntologyCanonicalization → GraphMerge (knowledge-graph insertion) → RelationshipConsolidation → Summarization → Chunking → Embedding → Indexing (search index). Content whose hash is unchanged since the last successful ingest completes right after ContentRetrieval. Unknown document types fail at TypeDetection. Each stage records a completion log entry with counts; failures record the stage, the error, and a failure category. The link log (`GET /v1.0/links/{id}/log`) returns one job detail per run in the same shape as `GET /v1.0/jobs/{id}`.
+Ingestion stages, each written to the log with a descriptive message and duration, run in two phases. **Categorization:** ContentRetrieval → TypeDetection → CellExtraction → Classification (ontology mapping). **Hydration:** OntologyCanonicalization → EntityResolution (match extracted entities to existing nodes by alias, name similarity, and the subject's model; see [Entity resolution](#entity-resolution)) → GraphMerge (knowledge-graph insertion) → RelationshipConsolidation → Summarization → Chunking → Embedding → Indexing (search index). Content whose hash is unchanged since the last successful ingest completes right after ContentRetrieval. Unknown document types fail at TypeDetection. Each stage records a completion log entry with counts; failures record the stage, the error, and a failure category. The link log (`GET /v1.0/links/{id}/log`) returns one job detail per run in the same shape as `GET /v1.0/jobs/{id}`.
 
 **Failure categories and retries.** A failed job carries `failureCategory`, and so does its link. The category decides whether the job is retried (up to `Ingestion.MaxAttempts`, with exponential backoff; `ModelUnavailable` backs off four times longer). Every attempt is recorded in the job's `attempts`.
 
@@ -371,7 +371,7 @@ A background monitor probes each model endpoint's **base URL**, deduplicated so 
 
 `GET|POST /v1.0/prompts` · `GET|PUT|DELETE /v1.0/prompts/{id}`. Every prompt the platform sends to a model is a keyed
 prompt, including `ontology.classify`, `ontology.definition`, `ontology.classify.format`, `taxonomy.hint`,
-`ontology.propose`, `ontology.propose.format`, `cell.summarize`, and `user.answer`. Each prompt carries a computed
+`ontology.propose`, `ontology.propose.format`, `cell.summarize`, `entity.resolve`, and `user.answer`. Each prompt carries a computed
 `isSystemDefault`.
 
 A key resolves as **system default → tenant copy → subject override** ([Subject Prompts](#subject-prompts)). `GET`
@@ -428,8 +428,19 @@ Explore a subject's knowledge graph and correct it by hand. Authorization uses t
 | POST | `/v1.0/graph/edges` | `{ fromNodeId, toNodeId, edgeType, confidence?, validFrom?, validTo?, tags?, reason? }` | `201` the edge |
 | PUT | `/v1.0/graph/edges/{id}` | `{ edgeType?, confidence?, validFrom?, validTo?, tags?, reason? }` — an empty string clears a valid-time bound | `200` the edge |
 | DELETE | `/v1.0/graph/edges/{id}?suppress=true&reason=` | — | `200` the delete edit |
+| POST | `/v1.0/graph/nodes/{id}/merge` | `{ intoNodeId, reason? }` — merge this node into another node of the same subject (requires `Delete`) | `200` the merge edit |
 
-Rules: `nodeType`, `name`, and `edgeType` are required and bounded; tags whose keys Pneuma manages (`tenantId`, `subjectId`, `nodeType`, `canonicalName`, `assertedByJob`, `sourceId`, `confidence`, `curated`, `sha256`, and the like) are refused with `400 ReservedTag`; system nodes and the structural edges `DERIVED_FROM_SOURCE`, `HAS_CELL`, and `HAS_CHUNK` cannot be created (`400`) or changed or deleted (`409 SystemNode` / `409 SystemEdge`); both ends of an edge must belong to the same subject (`400 CrossSubject`); a node with the same type and canonical name, or an edge with the same ends and type and an overlapping valid period, already existing is `409 Duplicate`; `validFrom` and `validTo` must be `YYYY`, `YYYY-MM`, or `YYYY-MM-DD` with `validFrom` not after `validTo` (`400`).
+Rules: `nodeType`, `name`, and `edgeType` are required and bounded; tags whose keys Pneuma manages (`tenantId`, `subjectId`, `nodeType`, `canonicalName`, `assertedByJob`, `sourceId`, `confidence`, `curated`, `sha256`, `aliases`, any `alias.*` key, and the like) are refused with `400 ReservedTag`, and replacing a node's user tags keeps them; system nodes and the structural edges `DERIVED_FROM_SOURCE`, `HAS_CELL`, and `HAS_CHUNK` cannot be created (`400`) or changed or deleted (`409 SystemNode` / `409 SystemEdge`); both ends of an edge must belong to the same subject (`400 CrossSubject`); a node with the same type and canonical name, or an edge with the same ends and type and an overlapping valid period, already existing is `409 Duplicate`; `validFrom` and `validTo` must be `YYYY`, `YYYY-MM`, or `YYYY-MM-DD` with `validFrom` not after `validTo` (`400`).
+
+**Merging nodes.** `POST /v1.0/graph/nodes/{id}/merge` folds a duplicate node (`{id}`) into the node that remains (`intoNodeId`):
+
+- every relationship of the merged node, entity and provenance (`DERIVED_FROM_SOURCE`) alike, is re-pointed to the remaining node;
+- a relationship that would duplicate one the remaining node already has (same other end, type, and valid period) is folded into it — weights combine by noisy-OR, corroborations add — and deleted;
+- relationships between the two nodes are dropped (they would become self-loops);
+- the merged node's name, canonical name, and aliases become aliases of the remaining node (tags `aliases` and `alias.<normalized name>`), so later ingestion resolves those names to it, and the remaining node is marked curated;
+- the merged node is deleted. The remaining node keeps its own type, name, and content.
+
+The change is one `Merge` edit on the remaining node; `beforeJson` holds `{ source, sourceEdges, target }` and `afterJson` holds `{ target, movedEdges: [{ originalId, id }], movedEdgeIds, consolidatedEdgeIds, droppedEdgeIds }`. A `Manual`/`Merged` [entity resolution](#entity-resolution) outcome is recorded too. Errors: `400` without `intoNodeId` or when both ids are the same, `404` for an unknown node, `409 SystemNode` for a system node, `409 SubjectMismatch` across subjects. **Reverting a merge** re-creates the merged node (with a new id), moves its relationships back, re-creates the dropped links, and restores the remaining node's names and tags. A merge that folded duplicate relationships cannot be undone faithfully (their separate weights are gone), so its revert is refused with `409 NotRevertible`.
 
 #### Temporal facts
 
@@ -473,6 +484,21 @@ A bound denotes its whole period: `validFrom=1914` starts on 1914-01-01 and `val
 | DELETE | `/v1.0/graph/suppressions/{id}` | Lift a suppression → `204` |
 
 Deleting a subject or tenant deletes its edits and suppressions.
+
+## Entity resolution
+
+During ingestion the `EntityResolution` stage (between OntologyCanonicalization and GraphMerge) matches each extracted entity that has no exact canonical-name match to the subject's existing nodes of the same type: first by alias, then by name similarity (case, accents, punctuation, honorifics, a trailing parenthetical, corporate suffixes, and a leading "The" are ignored; Jaro-Winkler with initials and acronym matching; different generations or numbers cap the score). At or above `EntityResolution.AutoMergeThreshold` (0.95) the entity resolves to the existing node; between `ReviewThreshold` (0.85) and that, the subject's completion model is asked with the `entity.resolve` prompt — a confident yes resolves, a confident no is remembered as **Distinct** so the pair is never suggested again, and anything else creates a new node and queues the pair for **Review**; below `ReviewThreshold` the entity is new. Names resolved this way become aliases of the node. See [docs/ENTITY_RESOLUTION.md](docs/ENTITY_RESOLUTION.md).
+
+Each outcome other than an exact match or an already-known alias is stored as an `EntityResolution` (id prefix `eres_`): `{ id, tenantId, subjectId, jobId, nodeType, candidateName, normalizedName, createdNodeId, matchedNodeId, matchedNodeName, score, method, decision, reason, editId, decidedByUserId, decidedUtc, createdUtc, lastUpdateUtc }`. `method` is `Alias`, `Similarity`, `Model`, or `Manual`; `decision` is `Merged`, `Distinct`, or `Review`. `createdNodeId` is the node ingestion created for the mention (Review and Distinct outcomes). Authorization is the graph editor's: `GraphNode` with the subject as the resource id.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/v1.0/subjects/{id}/entity-resolutions?decision=&skip=&maxResults=` | The subject's outcomes, newest first; `decision` = `Review` (the review queue), `Merged`, or `Distinct` (`400` otherwise). `Read` |
+| GET | `/v1.0/entity-resolutions/{id}` | One outcome. `Read` |
+| POST | `/v1.0/entity-resolutions/{id}/merge` | `{ reason? }` → the outcome, now `Merged`, with `editId` naming the merge edit. The new node (`createdNodeId`) is merged into `matchedNodeId` exactly as `POST /v1.0/graph/nodes/{id}/merge` does. `Delete` |
+| POST | `/v1.0/entity-resolutions/{id}/distinct` | `{ reason? }` → the outcome, now `Distinct`; both nodes stay and the pair is not suggested again. `Write` |
+
+Only a `Review` outcome can be decided (`409 NotPending` otherwise); when one of its nodes no longer exists, merge is `409 Gone`. Decisions record `decidedByUserId`, `decidedUtc`, and the reason, and are audited. A retried job replaces its undecided outcomes; deleting a job deletes its outcomes except the Distinct decisions a person made; deleting a subject or tenant deletes them all. Counted in `pneuma_entity_resolutions_total{method,decision}`.
 
 ## Provenance
 
