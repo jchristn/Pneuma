@@ -60,11 +60,11 @@ Pneuma ships as a fully orchestrated **Docker Compose** stack: one command bring
 
 ## Features
 
-- **Ingestion pipeline** — Submit a document or URL and Pneuma runs it through an explicit **Categorize** phase (fetch → type-detect → extract semantic cells → classify into the ontology) and a **Hydrate** phase (merge into the graph, chunk, embed, and index), with per-stage live logs, prompt-provenance capture for reproducibility, and best-effort artifact storage (source, atoms, chunks, vectors, subgraph) in S3. Chunking (the **TextChunker** library), embedding, and summarization all run in-process — no external processing service.
+- **Ingestion pipeline** — Submit a document or URL and Pneuma runs it through an explicit **Categorize** phase (fetch → type-detect → extract semantic cells → classify into the ontology) and a **Hydrate** phase (resolve entities against the existing graph, merge, summarize, chunk, embed, and index), with per-stage live logs, prompt-provenance capture for reproducibility, and best-effort artifact storage (source, atoms, chunks, vectors, subgraph) in S3. Chunking (the **TextChunker** library), embedding, and summarization all run in-process — no external processing service.
 - **Editable, natural-language ontology** — The ontology that drives classification is a **prompt you can rewrite** — reshape the graph's node and edge types (Subject, Person, Organization, Work, Collection, Event, Place, Topic, …) without touching code. The graph merge accepts whatever types your ontology defines.
 - **Governed ontologies** — Define **versioned, approved ontologies** per tenant (node and edge types, constraint rules, and a SKOS-compatible taxonomy), draft them by hand or have a model **propose** one from your content, and pin an approved version to each subject. Rules warn, drop, quarantine for review, or reverse bad edges; the taxonomy tags content **deterministically** with no model call; classification is **reproducible** (per-subject temperature, a classification cache, drift checks); and graphs and ontologies **export** as JSON, JSON-LD, Turtle, GraphML, OWL, and SKOS. See [`docs/ONTOLOGY.md`](docs/ONTOLOGY.md).
 - **Guided subject creation**: Describe a subject in a sentence and a model drafts the rest: a brief, the questions people will ask, an ontology built to answer them, and prompt additions for answering, classification, query rewriting, and reranking. You edit, lock, or regenerate any of it, then add content and check which questions the content answers. Available in both operator dashboards and as MCP tools. See `archive/NEW_SUBJECT_WIZARD.md`.
-- **Knowledge graph** — Every source becomes provenance-anchored nodes and edges in **LiteGraph**, with entity resolution (canonical-name dedup), per-tenant isolation, and a node explorer for contents, links, adjacent nodes, relationships, rights, and authority.
+- **Knowledge graph** — Every source becomes provenance-anchored nodes and edges in **LiteGraph**, with entity resolution (a new mention is matched to an existing node by alias and name similarity, the subject's model settles the doubtful cases in batched multiple-choice calls, and anything still uncertain waits in a review queue; see [`docs/ENTITY_RESOLUTION.md`](docs/ENTITY_RESOLUTION.md)), per-tenant isolation, and a node explorer for contents, links, adjacent nodes, relationships, rights, and authority.
 - **Graph explorer and editor** — A **Graph** view in the subject and admin dashboards draws a subject's graph on an interactive canvas: search and filter nodes, expand neighborhoods, find paths, and see where each fact came from. People with the right role on a subject can add, correct, and delete nodes and relationships; every change is recorded with its before and after state and can be reverted, hand-made facts survive re-ingestion, and deleted facts can be suppressed so ingestion does not bring them back. Also available as MCP tools.
 - **Temporal facts** — Relationships record when they were true (`validFrom`/`validTo`, extracted when the source says so) and when Pneuma learned them. A newer fact replaces an older one by closing it rather than deleting it, so the graph can be read "as of" any date in the explorer, the REST API, and MCP.
 - **Tamper-evident provenance** — Each ingested source's SHA-256 is recorded on its job and Source node and can be re-verified against the stored copy, and the audit log is sealed into a hash chain that can be walked to find any changed or missing record.
@@ -141,6 +141,12 @@ ingestion and chat together, so a shared gateway or a single local model is not 
 a busy shared endpoint, lower `maxConcurrentRequests` rather than raising the stage concurrency; the
 `pneuma_model_retries_total` and `pneuma_model_limiter_wait_seconds` metrics show whether the endpoint is keeping up.
 
+To keep the number of calls down, classification, summarization, and entity resolution each send several items per
+call (`Ingestion.ClassificationBatchSize`, `Ingestion.SummarizationBatchSize`, and
+`EntityResolution.MaxMentionsPerCall`) and check each reply item by item: a summary the reply does not cover is
+retried on its own, and an entity the model is unsure of goes to the review queue.
+The seeded Ollama completion model is `qwen3.5:4b`, called with thinking off for background work.
+
 ### Fetch safety
 
 Pneuma fetches the URLs your users submit, so by default it refuses any URL that resolves to a loopback, private
@@ -211,9 +217,10 @@ Subject submits a link  →  queued ingestion job  →  worker pool
   1. DocumentAtom   type detection            (unknown type → fail)
   2. DocumentAtom   semantic cell extraction
   3. PolyPrompt     classify cells → candidate subgraph (your ontology)
-  4. LiteGraph      merge subgraph → Cell + entity nodes, record node/edge IDs
-  5. Pneuma         summarize + chunk (TextChunker) + embed, all in-process
-  6. RecallDB       store chunk text + vectors, each linked back to its graph node
+  4. Pneuma         resolve entities to existing nodes (alias, similarity, batched model check)
+  5. LiteGraph      merge subgraph → Cell + entity nodes, record node/edge IDs
+  6. Pneuma         summarize (several cells per call) + chunk (TextChunker) + embed, all in-process
+  7. RecallDB       store chunk text + vectors, each linked back to its graph node
 ```
 
 Retrieval and answering blend lexical and semantic search with optional graph expansion:

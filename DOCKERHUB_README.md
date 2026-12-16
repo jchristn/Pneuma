@@ -17,7 +17,7 @@ This image runs the **Pneuma backend server**: a C# service on Watson 7.1 that o
 ```
 Subject link → ingestion job → worker pool:
   DocumentAtom (type detect + cell extract) → PolyPrompt (classify to your ontology)
-  → LiteGraph (merge subgraph + cell nodes) → in-process chunk/embed/summarize (TextChunker + PolyPrompt)
+  → entity resolution (alias, similarity, batched model check) → LiteGraph (merge subgraph + cell nodes) → in-process chunk/embed/summarize (TextChunker + PolyPrompt)
   → RecallDB (chunks + vectors)
 
 Ask a question → hybrid retrieval over RecallDB (+ optional graph-neighbor expansion over LiteGraph)

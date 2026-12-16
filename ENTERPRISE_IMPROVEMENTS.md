@@ -75,8 +75,8 @@ The table is ordered by Total, descending. Ties are broken by Simplicity.
 How to read the table:
 
 - **Status.** E2 to E7 are implemented; see `docs/ONTOLOGY.md` and the working record in `archive/ONTOLOGY_GOVERNANCE.md`.
-  E9, E11, E13, E15, and E16 shipped in 0.2.0 (E16 with a graph editor as well as the explorer); see `TEMPORAL_FACTS.md`,
-  `ENTITY_RESOLUTION.md` and `docs/ENTITY_RESOLUTION.md`, `archive/GRAPH_CURATION_PROVENANCE_KUBERNETES.md`,
+  E9, E11, E13, E15, and E16 shipped in 0.2.0 (E16 with a graph editor as well as the explorer); see `archive/TEMPORAL_FACTS.md`,
+  `archive/ENTITY_RESOLUTION.md` and `docs/ENTITY_RESOLUTION.md`, `archive/GRAPH_CURATION_PROVENANCE_KUBERNETES.md`,
   `docs/KUBERNETES.md`, and `REST_API.md`.
 - **Quick wins (E2 to E7).** Each is mostly self-contained, and together they answer the scan's governance criticism
   (ontology score 3.0). E2 and E7 reinforce each other: a classification is reproducible only if it records the
@@ -239,14 +239,14 @@ outright.
 Eight concurrent jobs that share an entity produce one node.
 
 **Status (0.2.0).** Done, as an explicit `EntityResolution` ingestion stage between ontology canonicalization and the
-graph merge; see `ENTITY_RESOLUTION.md` (plan and decisions) and `docs/ENTITY_RESOLUTION.md` (guide). As built:
+graph merge; see `archive/ENTITY_RESOLUTION.md` (plan and decisions) and `docs/ENTITY_RESOLUTION.md` (guide). As built:
 
 - Aliases are tags on the node (`aliases` for display, `alias.<normalized name>` for exact lookup) and are reserved, so
   the editor cannot set them by hand.
 - Candidates come from normalized-string similarity (Jaro-Winkler plus initials and acronym matching, with a cap for
   different generations or numbers) against the subject's nodes of the same type. **Embedding similarity is deferred**:
-  instead, pairs between the review and auto-merge thresholds go to the subject's completion model (prompt
-  `entity.resolve`), and only its unsure or low-confidence answers reach the review queue.
+  instead, names between the review and auto-merge thresholds go to the subject's completion model (prompt
+  `entity.resolve`), several per call as multiple choice among each name's best matches, and only its unsure or low-confidence answers reach the review queue.
 - The review queue offers merge and "not the same"; a general `POST /v1.0/graph/nodes/{id}/merge` (revertible when
   no duplicate relationships were folded) covers duplicates found by hand. **Split is deferred**: revert the merge.
 - Find-or-create is serialized per (tenant, subject, type, normalized name) by an in-process keyed lock, which holds

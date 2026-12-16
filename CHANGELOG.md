@@ -8,7 +8,7 @@ between releases, and the project will adopt semantic versioning at its stable 1
 
 ## [0.2.0] - 2026-12-15
 
-Images are tagged `v0.2.0`; `docker/compose.yaml` and the Helm chart point at them. See `archive/GRAPH_CURATION_PROVENANCE_KUBERNETES.md` for the plans behind the graph editor, provenance, and Kubernetes sections, `TEMPORAL_FACTS.md` for temporal facts, and `ENTITY_RESOLUTION.md` for entity resolution.
+Images are tagged `v0.2.0`; `docker/compose.yaml` and the Helm chart point at them. See `archive/GRAPH_CURATION_PROVENANCE_KUBERNETES.md` for the plans behind the graph editor, provenance, and Kubernetes sections, `archive/TEMPORAL_FACTS.md` for temporal facts, and `archive/ENTITY_RESOLUTION.md` for entity resolution.
 
 ### Graph explorer and editor (E16)
 
@@ -35,7 +35,7 @@ Images are tagged `v0.2.0`; `docker/compose.yaml` and the Helm chart point at th
 - **A new `EntityResolution` ingestion stage** runs between ontology canonicalization and graph merge. An extracted entity with no exact name match is matched to the subject's existing nodes of the same type by alias, then by normalized-name similarity (Jaro-Winkler, ignoring titles, life dates, punctuation, and company suffixes, and matching initials and acronyms). At 0.95 or above it resolves; between 0.85 and 0.95 the subject's model decides with the `entity.resolve` prompt; below that a new node is created. A confident "no" is remembered so the pair is never suggested again; an unsure answer creates the node and queues the pair for review. Names that resolve to a node become its aliases (`aliases` and `alias.<name>` tags, reserved from manual edits). Concurrent jobs naming the same new entity create one node within a server process.
 - **Merge nodes.** `POST /v1.0/graph/nodes/{id}/merge` moves a duplicate's relationships and provenance to the target, folds duplicate relationships together, adds the duplicate's names as aliases, and records a revertible `Merge` edit (`409 NotRevertible` when duplicates were folded).
 - **Review queue.** `GET /v1.0/subjects/{id}/entity-resolutions`, `GET /v1.0/entity-resolutions/{id}`, and `POST /v1.0/entity-resolutions/{id}/merge` or `/distinct`. The dashboards' graph workspace gains a Resolution tab, "Merge into…" in node details, and an Aliases row.
-- **Storage, settings, metrics, and surfaces.** New `entityresolutions` table (migration 39, all four databases); an `EntityResolution` settings section (thresholds, model use, candidate count); `pneuma_entity_resolutions_total{method,decision}`; MCP tools `pneuma_graph_merge_nodes`, `pneuma_entity_resolutions_list`, and `pneuma_entity_resolution_decide`; SDK methods in C#, JS, and Python; Postman requests; `docs/ENTITY_RESOLUTION.md`. See `ENTITY_RESOLUTION.md` for the plan.
+- **Storage, settings, metrics, and surfaces.** New `entityresolutions` table (migration 39, all four databases); an `EntityResolution` settings section (thresholds, model use, candidate count); `pneuma_entity_resolutions_total{method,decision}`; MCP tools `pneuma_graph_merge_nodes`, `pneuma_entity_resolutions_list`, and `pneuma_entity_resolution_decide`; SDK methods in C#, JS, and Python; Postman requests; `docs/ENTITY_RESOLUTION.md`. See `archive/ENTITY_RESOLUTION.md` for the plan.
 
 ### Default model and model calls
 

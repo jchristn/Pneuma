@@ -7,7 +7,7 @@ already has for it, records the other spellings as aliases, and asks a person wh
 
 The REST contract is in [`REST_API.md`](../REST_API.md#entity-resolution), the MCP tools in [`MCP_API.md`](../MCP_API.md),
 and the metric in [`TELEMETRY.md`](../TELEMETRY.md). The design decisions are recorded in
-[`ENTITY_RESOLUTION.md`](../ENTITY_RESOLUTION.md).
+[`archive/ENTITY_RESOLUTION.md`](../archive/ENTITY_RESOLUTION.md).
 
 ## How ingestion resolves an entity
 
