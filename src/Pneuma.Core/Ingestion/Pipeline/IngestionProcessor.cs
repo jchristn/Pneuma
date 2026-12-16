@@ -130,6 +130,7 @@ namespace Pneuma.Core.Ingestion.Pipeline
             // One process-wide embedding cache (a global system size limit) shared by every job this worker runs.
             EmbeddingCache embeddingCache = new EmbeddingCache(settings.EmbeddingCacheSize);
             _Deps = new StageDependencies(db, processor, cipher, graphFactory, vectors, artifacts, fetcher, documentAtom, blobs, _Journal, embeddingCache, concurrency, logging);
+            _Deps.SummarizationBatchSize = settings.SummarizationBatchSize;
             Resolver = _Deps.Resolver;
             _Runner = new StageRunner(db, _Journal, concurrency, telemetry);
             _Retirement = new VersionRetirementService(db, graphFactory, vectors, logging);

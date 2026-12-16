@@ -3,10 +3,11 @@ namespace Test.Shared.Support
     using System.Collections.Generic;
     using System.Threading;
     using System.Threading.Tasks;
+    using Pneuma.Core.Integrations;
     using Pneuma.Core.Integrations.Abstractions;
     using Pneuma.Core.Integrations.Models;
 
-    /// <summary>In-memory semantic processor fake. Echoes the input as a single chunk plus a summary.</summary>
+    /// <summary>In-memory semantic processor fake. Echoes the input as a single chunk plus a summary; summarizes one cell per call.</summary>
     public class FakeSemanticProcessor : ISemanticProcessor
     {
         /// <inheritdoc />
@@ -28,6 +29,12 @@ namespace Test.Shared.Support
         public Task<string> SummarizeAsync(string text, string? summarizationPrompt = null, string? completionEndpointId = null, CancellationToken token = default)
         {
             return Task.FromResult(string.IsNullOrWhiteSpace(text) ? string.Empty : "summary of: " + text);
+        }
+
+        /// <inheritdoc />
+        public Task<List<SummaryResult>> SummarizeBatchAsync(IReadOnlyList<string> texts, string? summarizationPrompt = null, string? completionEndpointId = null, CancellationToken token = default)
+        {
+            return SummaryBatching.ExecuteAsync(texts, null, (text, ct) => SummarizeAsync(text, summarizationPrompt, completionEndpointId, ct), 1, SummaryBatching.MaxBatchCharacters, null, token);
         }
 
         /// <inheritdoc />

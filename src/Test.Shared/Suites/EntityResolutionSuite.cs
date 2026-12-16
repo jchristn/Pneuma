@@ -69,21 +69,42 @@ namespace Test.Shared.Suites
                             return Task.CompletedTask;
                         }),
 
-                    new TestCaseDescriptor("EntityResolution", "Verdict_ParsesLeniently", "Yes, no, unsure, booleans, fences, think blocks, percentages, and missing confidence parse; garbage is unsure",
+                    new TestCaseDescriptor("EntityResolution", "Verdict_ParsesLeniently", "Batched answers parse per mention: labels, none, unsure, fences, think blocks, quoted and percent confidences, 'Option B', positions; a missing, repeated, unknown-label, or unreadable entry is unsure for that mention only",
                         executeAsync: ct =>
                         {
-                            Verdict("{\"same\":\"yes\",\"confidence\":0.93,\"reason\":\"Same person.\"}", EntityJudgeAnswerEnum.Yes, 0.93);
-                            Verdict("```json\n{\"same\": \"no\", \"confidence\": \"0.8\", \"reason\": \"Different people\"}\n```", EntityJudgeAnswerEnum.No, 0.8);
-                            Verdict("<think>hmm, maybe</think>{\"same\":\"unsure\",\"confidence\":0.4}", EntityJudgeAnswerEnum.Unsure, 0.4);
-                            Verdict("{\"same\": true, \"confidence\": 85%}", EntityJudgeAnswerEnum.Yes, 0.85);
-                            Verdict("{\"same\":\"yes\"}", EntityJudgeAnswerEnum.Yes, 0.5);
-                            Verdict("Yes.", EntityJudgeAnswerEnum.Yes, 0.5);
-                            Verdict("I cannot tell from this.", EntityJudgeAnswerEnum.Unsure, 0.0);
-                            Verdict("{\"answer\":\"perhaps\"}", EntityJudgeAnswerEnum.Unsure, 0.0);
-                            Verdict("", EntityJudgeAnswerEnum.Unsure, 0.0);
-                            Verdict(null, EntityJudgeAnswerEnum.Unsure, 0.0);
-                            EntityJudgeVerdict reasoned = EntityJudgeParser.Parse("{\"same\":\"no\",\"confidence\":0.9,\"reason\":\"Parent \\\"Acme\\\" vs subsidiary\"}");
-                            Check(reasoned.Reason == "Parent \"Acme\" vs subsidiary", "the reason is unescaped: " + reasoned.Reason);
+                            EntityJudgeBatchRequest request = Batch(3, 2);
+                            List<EntityJudgeVerdict> clean = EntityJudgeParser.ParseBatch(
+                                "[{\"mention\":1,\"choice\":\"B\",\"confidence\":0.93,\"reason\":\"Same \\\"Ada\\\".\"},{\"mention\":2,\"choice\":\"none\",\"confidence\":0.8},{\"mention\":3,\"choice\":\"unsure\",\"confidence\":0.4}]", request);
+                            Answer(clean[0], EntityJudgeAnswerEnum.Yes, 0.93, "B");
+                            Check(clean[0].Reason == "Same \"Ada\".", "the reason is unescaped: " + clean[0].Reason);
+                            Answer(clean[1], EntityJudgeAnswerEnum.No, 0.8, null);
+                            Answer(clean[2], EntityJudgeAnswerEnum.Unsure, 0.4, null);
+
+                            List<EntityJudgeVerdict> messy = EntityJudgeParser.ParseBatch(
+                                "<think>hmm {\"mention\":1,\"choice\":\"none\"}</think>```json\n[{\"mention\": \"3\", \"choice\": \"Option A\", \"confidence\": \"85%\"},\n {\"n\": 1, \"answer\": \"b\"},\n {\"mention\": 2, \"choice\": 2, \"confidence\": 0.9}]\n```", request);
+                            Answer(messy[0], EntityJudgeAnswerEnum.Yes, 0.5, "B");
+                            Answer(messy[1], EntityJudgeAnswerEnum.Yes, 0.9, "B");
+                            Answer(messy[2], EntityJudgeAnswerEnum.Yes, 0.85, "A");
+
+                            List<EntityJudgeVerdict> partial = EntityJudgeParser.ParseBatch(
+                                "[{\"mention\":1,\"choice\":\"D\",\"confidence\":0.9},{\"mention\":2,\"choice\":\"perhaps\",\"confidence\":0.9},{\"mention\":3,\"choice\":\"A\",\"confidence\":0.9},{\"mention\":3,\"choice\":\"B\",\"confidence\":0.9},{\"mention\":7,\"choice\":\"A\"}]", request);
+                            Check(partial[0].Answer == EntityJudgeAnswerEnum.Unsure && partial[0].Reason!.Contains("not offered", StringComparison.Ordinal), "a label that was not offered is unsure: " + partial[0].Reason);
+                            Check(partial[1].Answer == EntityJudgeAnswerEnum.Unsure, "an unreadable choice is unsure");
+                            Check(partial[2].Answer == EntityJudgeAnswerEnum.Unsure && partial[2].Reason!.Contains("more than once", StringComparison.Ordinal), "a repeated mention is unsure");
+
+                            List<EntityJudgeVerdict> missing = EntityJudgeParser.ParseBatch("[{\"mention\":2,\"choice\":\"A\",\"confidence\":0.9}]", request);
+                            Check(missing[0].Answer == EntityJudgeAnswerEnum.Unsure && missing[2].Answer == EntityJudgeAnswerEnum.Unsure, "missing entries are unsure");
+                            Answer(missing[1], EntityJudgeAnswerEnum.Yes, 0.9, "A");
+
+                            foreach (string? garbage in new string?[] { "I cannot tell from this.", "", null })
+                            {
+                                List<EntityJudgeVerdict> none = EntityJudgeParser.ParseBatch(garbage, request);
+                                Check(none.Count == 3 && none.All(v => v.Answer == EntityJudgeAnswerEnum.Unsure && v.Confidence == 0.0), "'" + garbage + "' is unsure for every mention");
+                            }
+
+                            EntityJudgeBatchRequest single = Batch(1, 1);
+                            Answer(EntityJudgeParser.ParseBatch("{\"choice\": \"yes\", \"confidence\": 0.9}", single)[0], EntityJudgeAnswerEnum.Yes, 0.9, "A");
+                            Check(EntityJudgeParser.ParseBatch("[{\"mention\":1,\"choice\":\"yes\"}]", Batch(1, 2))[0].Answer == EntityJudgeAnswerEnum.Unsure, "a yes without a label is unsure when there are several options");
                             return Task.CompletedTask;
                         }),
 
@@ -105,29 +126,44 @@ namespace Test.Shared.Suites
                                 LoggingModule logging = new LoggingModule();
                                 logging.Settings.EnableConsole = false;
                                 ModelEntityJudge judge = new ModelEntityJudge(runner, null, null, logging);
-                                EntityJudgeRequest request = new EntityJudgeRequest
-                                {
-                                    CandidateName = "A. Lovelace",
-                                    CandidateType = "Person",
-                                    CandidateContext = "wrote the first program",
-                                    ExistingName = "Ada Lovelace",
-                                    ExistingType = "Person",
-                                    ExistingContext = "Related to: Analytical Engine (Machine)."
-                                };
-                                EntityJudgeVerdict yes = await judge.JudgeAsync(request, ct);
-                                Check(yes.Answer == EntityJudgeAnswerEnum.Yes && Math.Abs(yes.Confidence - 0.9) < 0.001, "the runner's yes is read: " + yes.Answer);
-                                Check(stub.LastChatBody.Contains("A. Lovelace", StringComparison.Ordinal) && stub.LastChatBody.Contains("Analytical Engine", StringComparison.Ordinal), "both entities and context are sent");
+                                EntityJudgeBatchRequest request = new EntityJudgeBatchRequest();
+                                EntityJudgeMention mention = new EntityJudgeMention { Number = 1, CandidateName = "A. Lovelace", CandidateType = "Person", CandidateContext = "wrote the first program" };
+                                mention.Options.Add(new EntityJudgeOption { Label = "A", Name = "Ada Lovelace", Type = "Person", Context = "Related to: Analytical Engine (Machine)." });
+                                mention.Options.Add(new EntityJudgeOption { Label = "B", Name = "Anne Lovelace", Type = "Person" });
+                                request.Mentions.Add(mention);
+                                request.Mentions.Add(new EntityJudgeMention { Number = 2, CandidateName = "G. Hopper", CandidateType = "Person", Options = new List<EntityJudgeOption> { new EntityJudgeOption { Label = "A", Name = "Grace Hopper", Type = "Person" } } });
+
+                                stub.ChatText = "[{\"mention\":1,\"choice\":\"A\",\"confidence\":0.9,\"reason\":\"Initials of the same person.\"},{\"mention\":2,\"choice\":\"none\",\"confidence\":0.8}]";
+                                List<EntityJudgeVerdict> verdicts = await judge.JudgeBatchAsync(request, ct);
+                                Check(verdicts.Count == 2 && verdicts[0].Answer == EntityJudgeAnswerEnum.Yes && verdicts[0].Option == "A" && Math.Abs(verdicts[0].Confidence - 0.9) < 0.001, "the runner's choice is read: " + verdicts[0].Answer);
+                                Check(verdicts[1].Answer == EntityJudgeAnswerEnum.No, "the second mention's none is read");
+                                Check(stub.ChatRequestCount == 1, "one call for the batch");
+                                Check(stub.LastChatBody.Contains("A. Lovelace", StringComparison.Ordinal) && stub.LastChatBody.Contains("Analytical Engine", StringComparison.Ordinal)
+                                    && stub.LastChatBody.Contains("G. Hopper", StringComparison.Ordinal) && stub.LastChatBody.Contains("Anne Lovelace", StringComparison.Ordinal), "every mention, option, and context is sent");
                                 Check(stub.LastChatBody.Contains("same real-world entity", StringComparison.Ordinal), "the entity.resolve prompt is the system prompt");
 
                                 stub.ChatText = "The weather is nice.";
-                                EntityJudgeVerdict garbage = await judge.JudgeAsync(request, ct);
-                                Check(garbage.Answer == EntityJudgeAnswerEnum.Unsure, "an unreadable reply is unsure");
+                                List<EntityJudgeVerdict> garbage = await judge.JudgeBatchAsync(request, ct);
+                                Check(garbage.Count == 2 && garbage.All(v => v.Answer == EntityJudgeAnswerEnum.Unsure), "an unreadable reply is unsure for every mention");
+                                Check(ModelEntityJudge.MaxTokensFor(8) > ModelEntityJudge.MaxTokensFor(1) && ModelEntityJudge.MaxTokensFor(1000) == ModelEntityJudge.MaxTokensPerCall, "the token budget scales with the batch and is capped");
                             }
 
                             await using (DatabaseDriverBase db = await TestDatabase.CreateAsync(ct))
                             {
                                 Prompt? seeded = await db.Prompts.ReadByKeyAsync(null, ModelEntityJudge.PromptKey, ct);
                                 Check(seeded != null && seeded.Content == ModelEntityJudge.DefaultPrompt, "the entity.resolve prompt is seeded");
+
+                                seeded!.Content = ModelEntityJudge.PreviousPrompt;
+                                await db.Prompts.UpdateAsync(seeded, ct);
+                                await FirstBootSeeder.SeedAsync(db, new SeedOptions { OllamaBaseUrl = "http://127.0.0.1:9" }, new Pneuma.Core.Security.Aes256Cipher("pneuma-test-signing-key-0001"), ct);
+                                Prompt? healed = await db.Prompts.ReadByKeyAsync(null, ModelEntityJudge.PromptKey, ct);
+                                Check(healed != null && healed.Content == ModelEntityJudge.DefaultPrompt, "the previous pairwise default is upgraded to the batch prompt");
+
+                                healed!.Content = ModelEntityJudge.PreviousPrompt + " Be strict.";
+                                await db.Prompts.UpdateAsync(healed, ct);
+                                await FirstBootSeeder.SeedAsync(db, new SeedOptions { OllamaBaseUrl = "http://127.0.0.1:9" }, new Pneuma.Core.Security.Aes256Cipher("pneuma-test-signing-key-0001"), ct);
+                                Prompt? kept = await db.Prompts.ReadByKeyAsync(null, ModelEntityJudge.PromptKey, ct);
+                                Check(kept != null && kept.Content!.EndsWith("Be strict.", StringComparison.Ordinal), "an edited prompt is left alone");
                             }
                         }),
 
@@ -165,8 +201,10 @@ namespace Test.Shared.Suites
                                 Check(subgraph.Nodes[5].ResolvedNodeId == null && subgraph.Nodes[6].ResolvedNodeId == null && outcome.Review == 2, "unsure and low-confidence answers are queued (review " + outcome.Review + ")");
                                 Check(subgraph.Nodes[7].ResolvedNodeId == null, "a name like nothing stays new");
                                 Check(String.Equals(subgraph.Nodes[8].CanonicalName, "Edsger Dijkstra", StringComparison.Ordinal) && outcome.WithinJob == 1, "a second mention in the same job folds into the first: " + subgraph.Nodes[8].CanonicalName);
-                                Check(judge.Calls == 4, "the model is asked only about the review band (" + judge.Calls + " calls)");
-                                Check(judge.Requests.Any(r => r.CandidateName == "A. Lovelace" && r.ExistingName == "Ada Lovelace"), "the judge sees both names");
+                                Check(judge.Calls == 1 && outcome.ModelCalls == 1, "the review band is asked about in one batched call (" + judge.Calls + " calls)");
+                                EntityJudgeBatchRequest asked = judge.Requests.Single();
+                                Check(asked.Mentions.Count == 4 && asked.Mentions.Select(m => m.Number).SequenceEqual(new[] { 1, 2, 3, 4 }), "only the review band is asked about, numbered from 1");
+                                Check(asked.Mentions[0].CandidateName == "A. Lovelace" && asked.Mentions[0].Options[0].Label == "A" && asked.Mentions[0].Options[0].Name == "Ada Lovelace", "the judge sees the mention and its options");
 
                                 Check(!outcome.Pending.Any(p => p.Record.CandidateName == "Ada Lovelace"), "an exact match records nothing");
                                 Check(outcome.Pending.Any(p => p.Record.CandidateName == "Countess of Lovelace") == false, "an alias the node already knows records nothing");
@@ -188,6 +226,116 @@ namespace Test.Shared.Suites
                                 FakeEntityJudge budget = new FakeEntityJudge();
                                 await new EntityResolver(graph, db, new EntityResolutionSettings { MaxModelCallsPerJob = 1 }, budget).ResolveAsync(Candidates("G. Hopper", "A. Turing"), tenantId, subjectId, "job_3", null, null, ct);
                                 Check(budget.Calls == 1, "the model call budget is honored (" + budget.Calls + ")");
+                            }
+                        }),
+
+                    new TestCaseDescriptor("EntityResolution", "Batch_ChoosesAnotherOption", "A mention resolves to the option the model picks (B), not the best-scoring one",
+                        executeAsync: async ct =>
+                        {
+                            await using (DatabaseDriverBase db = await TestDatabase.CreateAsync(ct))
+                            {
+                                FakeLiteGraphClient graph = new FakeLiteGraphClient();
+                                GraphNode john = await Seed(graph, "ten_b", "sub_b", "Person", "John Smith");
+                                GraphNode jane = await Seed(graph, "ten_b", "sub_b", "Person", "Jane Smith");
+                                FakeEntityJudge judge = new FakeEntityJudge().Answer("J. Smith", EntityJudgeAnswerEnum.Yes, 0.9, "B");
+                                CandidateSubgraph subgraph = Candidates("J. Smith");
+                                EntityResolutionOutcome outcome = await new EntityResolver(graph, db, new EntityResolutionSettings(), judge).ResolveAsync(subgraph, "ten_b", "sub_b", "job_1", null, null, ct);
+
+                                EntityJudgeMention asked = judge.Requests.Single().Mentions.Single();
+                                Check(asked.Options.Count == 2 && asked.Options[0].Score >= asked.Options[1].Score, "both people are offered, best first");
+                                GraphNode expected = asked.Options[1].Name == john.Name ? john : jane;
+                                Check(subgraph.Nodes[0].ResolvedNodeId == expected.Id && outcome.Model == 1, "the mention resolves to option B: " + subgraph.Nodes[0].ResolvedNodeId);
+                                PendingEntityResolution merged = outcome.Pending.Single();
+                                Check(merged.Record.MatchedNodeId == expected.Id && merged.Record.Method == EntityResolutionMethodEnum.Model && merged.Record.Decision == EntityResolutionDecisionEnum.Merged, "the merge names option B");
+                            }
+                        }),
+
+                    new TestCaseDescriptor("EntityResolution", "Batch_NoneRemembersEveryOption", "A confident 'none' records every option shown as Distinct, and no option is suggested again",
+                        executeAsync: async ct =>
+                        {
+                            await using (DatabaseDriverBase db = await TestDatabase.CreateAsync(ct))
+                            {
+                                FakeLiteGraphClient graph = new FakeLiteGraphClient();
+                                GraphNode john = await Seed(graph, "ten_n", "sub_n", "Person", "John Smith");
+                                GraphNode jane = await Seed(graph, "ten_n", "sub_n", "Person", "Jane Smith");
+                                FakeEntityJudge judge = new FakeEntityJudge().Answer("J. Smith", EntityJudgeAnswerEnum.No, 0.9);
+                                CandidateSubgraph subgraph = Candidates("J. Smith", "J. Smith");
+                                EntityResolutionOutcome first = await new EntityResolver(graph, db, new EntityResolutionSettings(), judge).ResolveAsync(subgraph, "ten_n", "sub_n", "job_1", null, null, ct);
+                                Check(judge.Calls == 1 && judge.Requests.Single().Mentions.Count == 1, "a name extracted twice is asked about once");
+                                Check(first.Distinct == 2 && first.Review == 0 && subgraph.Nodes.All(n => n.ResolvedNodeId == null), "both options are judged different and the mention is new");
+                                List<PendingEntityResolution> distinct = first.Pending.Where(p => p.Record.Decision == EntityResolutionDecisionEnum.Distinct).ToList();
+                                Check(distinct.Count == 2 && distinct.Any(p => p.Record.MatchedNodeId == john.Id) && distinct.Any(p => p.Record.MatchedNodeId == jane.Id), "a Distinct record per option");
+                                foreach (PendingEntityResolution pending in distinct)
+                                {
+                                    pending.Record.CreatedNodeId = "node_new";
+                                    await db.EntityResolutions.CreateAsync(pending.Record, ct);
+                                }
+
+                                EntityResolutionOutcome second = await new EntityResolver(graph, db, new EntityResolutionSettings(), judge).ResolveAsync(Candidates("J. Smith"), "ten_n", "sub_n", "job_2", null, null, ct);
+                                Check(judge.Calls == 1 && second.DistinctSkipped == 2 && second.Pending.Count == 0 && second.New == 1, "neither option is suggested again (skipped " + second.DistinctSkipped + ")");
+                            }
+                        }),
+
+                    new TestCaseDescriptor("EntityResolution", "Batch_MalformedEntryAffectsOnlyItsMention", "An unreadable entry or an unknown label queues only its mention; the batch's other answers stand; a failed call queues the whole batch",
+                        executeAsync: async ct =>
+                        {
+                            await using (DatabaseDriverBase db = await TestDatabase.CreateAsync(ct))
+                            {
+                                FakeLiteGraphClient graph = new FakeLiteGraphClient();
+                                GraphNode ada = await Seed(graph, "ten_m", "sub_m", "Person", "Ada Lovelace");
+                                GraphNode hopper = await Seed(graph, "ten_m", "sub_m", "Person", "Grace Hopper");
+                                GraphNode turing = await Seed(graph, "ten_m", "sub_m", "Person", "Alan Turing");
+                                FakeEntityJudge judge = new FakeEntityJudge
+                                {
+                                    RawReply = "[{\"mention\":1,\"choice\":\"A\",\"confidence\":0.9,\"reason\":\"initials\"},{\"mention\":2,\"choice\":\"perhaps\"},{\"mention\":3,\"choice\":\"Z\",\"confidence\":0.95}]"
+                                };
+                                CandidateSubgraph subgraph = Candidates("A. Lovelace", "G. Hopper", "A. Turing");
+                                EntityResolutionOutcome outcome = await new EntityResolver(graph, db, new EntityResolutionSettings(), judge).ResolveAsync(subgraph, "ten_m", "sub_m", "job_1", null, null, ct);
+                                Check(judge.Calls == 1, "one call");
+                                Check(subgraph.Nodes[0].ResolvedNodeId == ada.Id && outcome.Model == 1, "the readable entry resolves its mention");
+                                Check(subgraph.Nodes[1].ResolvedNodeId == null && subgraph.Nodes[2].ResolvedNodeId == null && outcome.Review == 2, "the unreadable entry and the unknown label are queued (review " + outcome.Review + ")");
+                                PendingEntityResolution unknown = outcome.Pending.Single(p => p.Record.CandidateName == "A. Turing");
+                                Check(unknown.Record.Decision == EntityResolutionDecisionEnum.Review && unknown.Record.MatchedNodeId == turing.Id && unknown.Record.Reason!.Contains("not offered", StringComparison.Ordinal), "an unknown label is unsure: " + unknown.Record.Reason);
+                                Check(outcome.Pending.Single(p => p.Record.CandidateName == "G. Hopper").Record.MatchedNodeId == hopper.Id, "the unreadable mention is queued against its best option");
+
+                                FakeEntityJudge failing = new FakeEntityJudge { Fail = true };
+                                EntityResolutionOutcome failed = await new EntityResolver(graph, db, new EntityResolutionSettings(), failing).ResolveAsync(Candidates("A. Lovelace", "G. Hopper"), "ten_m", "sub_m", "job_2", null, null, ct);
+                                Check(failing.Calls == 1 && failed.Review == 2 && failed.Model == 0, "a failed call queues the batch");
+                                Check(failed.Pending.All(p => p.Record.Method == EntityResolutionMethodEnum.Model && p.Record.Reason!.Contains("The model call failed", StringComparison.Ordinal)), "with the failure as the reason");
+                            }
+                        }),
+
+                    new TestCaseDescriptor("EntityResolution", "Batch_SplitsByMentionsPerCallAndHonorsCallCap", "Ten review-band mentions go out in two calls of at most eight; past the call cap the rest are queued without asking",
+                        executeAsync: async ct =>
+                        {
+                            await using (DatabaseDriverBase db = await TestDatabase.CreateAsync(ct))
+                            {
+                                FakeLiteGraphClient graph = new FakeLiteGraphClient();
+                                string[] people = new[] { "Ada Lovelace", "Charles Babbage", "Grace Hopper", "Alan Turing", "Edsger Dijkstra", "Donald Knuth", "Barbara Liskov", "Margaret Hamilton", "Dennis Ritchie", "Radia Perlman" };
+                                List<string> mentions = new List<string>();
+                                foreach (string person in people)
+                                {
+                                    await Seed(graph, "ten_s", "sub_s", "Person", person);
+                                    string[] parts = person.Split(' ');
+                                    mentions.Add(parts[0].Substring(0, 1) + ". " + parts[1]);
+                                }
+
+                                FakeEntityJudge judge = new FakeEntityJudge { Default = new EntityJudgeVerdict { Answer = EntityJudgeAnswerEnum.Yes, Option = "A", Confidence = 0.9 } };
+                                CandidateSubgraph subgraph = Candidates(mentions.ToArray());
+                                EntityResolutionOutcome outcome = await new EntityResolver(graph, db, new EntityResolutionSettings(), judge).ResolveAsync(subgraph, "ten_s", "sub_s", "job_1", null, null, ct);
+                                List<EntityJudgeBatchRequest> requests = judge.Requests.ToList();
+                                Check(judge.Calls == 2 && outcome.ModelCalls == 2, "ten mentions take two calls (" + judge.Calls + ")");
+                                Check(requests[0].Mentions.Count == 8 && requests[1].Mentions.Count == 2, "eight then two: " + String.Join(", ", requests.Select(r => r.Mentions.Count)) + " (asked " + String.Join(", ", requests.SelectMany(r => r.Mentions).Select(m => m.CandidateName)) + "; outcome similarity " + outcome.Similarity + ", alias " + outcome.Alias + ", new " + outcome.New + ")");
+                                Check(requests[1].Mentions.Select(m => m.Number).SequenceEqual(new[] { 1, 2 }), "each call numbers its mentions from 1");
+                                Check(outcome.Model == 10 && subgraph.Nodes.All(n => n.ResolvedNodeId != null), "every mention resolved");
+
+                                FakeEntityJudge capped = new FakeEntityJudge { Default = new EntityJudgeVerdict { Answer = EntityJudgeAnswerEnum.Yes, Option = "A", Confidence = 0.9 } };
+                                CandidateSubgraph three = Candidates(mentions[0], mentions[1], mentions[2]);
+                                EntityResolutionSettings settings = new EntityResolutionSettings { MaxMentionsPerCall = 2, MaxModelCallsPerJob = 1 };
+                                EntityResolutionOutcome overflow = await new EntityResolver(graph, db, settings, capped).ResolveAsync(three, "ten_s", "sub_s", "job_2", null, null, ct);
+                                Check(capped.Calls == 1 && overflow.Model == 2 && overflow.Review == 1, "the call cap queues the overflow (model " + overflow.Model + ", review " + overflow.Review + ")");
+                                PendingEntityResolution queued = overflow.Pending.Single(p => p.Record.Decision == EntityResolutionDecisionEnum.Review);
+                                Check(queued.Record.CandidateName == mentions[2] && queued.Record.Method == EntityResolutionMethodEnum.Similarity && queued.Record.Reason!.Contains("model calls are used up", StringComparison.Ordinal), "the overflow is queued by similarity: " + queued.Record.Reason);
                             }
                         }),
 
@@ -558,11 +706,23 @@ namespace Test.Shared.Suites
             return await db.EntityResolutions.CreateAsync(record, ct);
         }
 
-        private static void Verdict(string? text, EntityJudgeAnswerEnum answer, double confidence)
+        private static EntityJudgeBatchRequest Batch(int mentions, int options)
         {
-            EntityJudgeVerdict verdict = EntityJudgeParser.Parse(text);
-            Check(verdict.Answer == answer, "'" + text + "' should be " + answer + ", got " + verdict.Answer);
-            if (answer != EntityJudgeAnswerEnum.Unsure || confidence > 0) Near(verdict.Confidence, confidence, "confidence of '" + text + "'");
+            EntityJudgeBatchRequest request = new EntityJudgeBatchRequest();
+            for (int i = 1; i <= mentions; i++)
+            {
+                EntityJudgeMention mention = new EntityJudgeMention { Number = i, CandidateName = "Mention " + i, CandidateType = "Person" };
+                for (int j = 0; j < options; j++) mention.Options.Add(new EntityJudgeOption { Label = EntityJudgeBatchRequest.LabelAt(j), Name = "Option " + i + "." + j, Type = "Person" });
+                request.Mentions.Add(mention);
+            }
+            return request;
+        }
+
+        private static void Answer(EntityJudgeVerdict verdict, EntityJudgeAnswerEnum answer, double confidence, string? option)
+        {
+            Check(verdict.Answer == answer, "expected " + answer + ", got " + verdict.Answer + " (" + verdict.Reason + ")");
+            Check(String.Equals(verdict.Option, option, StringComparison.Ordinal), "expected option " + (option ?? "none") + ", got " + (verdict.Option ?? "none"));
+            Near(verdict.Confidence, confidence, "confidence");
         }
 
         private static async Task<string> TenantOfAsync(TestServer server, string subjectId, CancellationToken ct)

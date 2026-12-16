@@ -9,10 +9,13 @@
   flex: 1;
   min-height: 0;
 }
+/* Every view shares this padding, so headings and tabs never move between views. The scrollbar gutter is reserved
+   so scrolling views and full-height views (chat, graph) line up horizontally too. */
 .dashboard-main {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   padding: 28px 32px;
 }
 

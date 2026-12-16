@@ -46,6 +46,12 @@ namespace Test.Shared.Support
         }
 
         /// <inheritdoc />
+        public Task<List<SummaryResult>> SummarizeBatchAsync(IReadOnlyList<string> texts, string? summarizationPrompt = null, string? completionEndpointId = null, CancellationToken token = default)
+        {
+            return _Inner.SummarizeBatchAsync(texts, summarizationPrompt, completionEndpointId, token);
+        }
+
+        /// <inheritdoc />
         public Task<List<SemanticChunk>> ChunkAsync(string text, ChunkingOptions? options = null, CancellationToken token = default)
         {
             return _Inner.ChunkAsync(text, options, token);

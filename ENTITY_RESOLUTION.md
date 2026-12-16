@@ -55,8 +55,10 @@ Out of scope:
      `MaxComparisonNodes`) and scored against the candidate's name, the node's name, canonical name, and display
      aliases. The best `MaxCandidates` are kept, minus pairs remembered as Distinct (R7).
   3. **Decision by score.** At or above `AutoMergeThreshold` the candidate resolves (method `Similarity`). Between
-     `ReviewThreshold` and `AutoMergeThreshold` the model is asked (R6) when `UseModel` is on and the job has calls
-     left (`MaxModelCallsPerJob`); otherwise the pair goes to review. Below `ReviewThreshold` a new node is created.
+     `ReviewThreshold` and `AutoMergeThreshold` the candidate is collected, with its best `MaxOptionsPerMention`
+     matches, for the model (R6), which is asked once every candidate has been scored, when `UseModel` is on and the
+     job has calls left (`MaxModelCallsPerJob`); otherwise the pair with the best match goes to review. Below
+     `ReviewThreshold` a new node is created.
   4. **Within the job.** A still-unresolved candidate that scores at or above `AutoMergeThreshold` against an earlier
      unresolved candidate of the same job takes that candidate's canonical name, so both map to one new node.
 - **R5. Scoring.** Over normalized forms: equal forms score 1. Otherwise the best of Jaro-Winkler on the whole form,
@@ -67,14 +69,21 @@ Out of scope:
   or generation markers differ ("Windows 10" / "Windows 11", "Jr" / "Sr", "II" / "III") are capped at 0.8 (never
   merged), and any pair that differs by more than an initial or acronym is never above the plain Jaro-Winkler. With the
   default thresholds, initials and acronyms go to the model, not straight to a merge.
-- **R6. Model verdict.** The subject's completion runner (the classification runner, built through
-  `ModelClientFactory` exactly as classification does) gets the seeded prompt `entity.resolve` (system) and both
-  names, types, and short context (user): the candidate's extracted description and the passage it came from, and the
-  existing node's content and up to five neighbors. The answer is parsed leniently into `{ same, confidence, reason }`:
-  fences and `<think>` blocks are stripped, the outermost JSON object is read, and failing that the fields are matched
-  by pattern; `same` accepts yes/no/unsure (and true/false/same/different). Anything unreadable, a missing confidence
-  (read as 0.5), or a confidence below `ModelConfirmThreshold` is **unsure**. Yes → resolve (method `Model`). No →
-  record Distinct (R7) and create the new node. Unsure → create the new node and queue the pair for review.
+- **R6. Model verdict (batched, multiple choice).** The subject's completion runner (the classification runner, built
+  through `ModelClientFactory` exactly as classification does) gets the seeded prompt `entity.resolve` (system) and up
+  to `MaxMentionsPerCall` review-band candidates per call (user), numbered from 1. Candidates that share a node type and
+  normalized name are asked about once and the verdict applies to each. Each candidate carries its name, type, and
+  short context (its extracted description and the passage it came from) and its options, labeled A to E: the best
+  `MaxOptionsPerMention` matches with name, type, and short context (aliases, content, up to five neighbors). The user
+  message restates the answer format: a JSON array `[{ mention, choice: label | "none" | "unsure", confidence, reason }]`.
+  Temperature 0; output budget 128 + 96 tokens per candidate, at most 4096. The answer is parsed per object: fences and
+  `<think>` blocks are stripped, the innermost JSON objects are read by pattern, "Option B" and positions are read as
+  labels. A candidate whose entry is missing, unreadable, repeated, or names a label it was not offered is **unsure**; a
+  missing confidence reads as 0.5; below `ModelConfirmThreshold` is unsure. A chosen option → resolve to it (method
+  `Model`). None → record Distinct (R7) for every option shown and create the new node. Unsure → create the new node and
+  queue the pair with the best-scoring option for review. A failed call makes its whole batch unsure. Candidates left
+  when `MaxModelCallsPerJob` calls are used up are queued (method `Similarity`). The seeder replaces a stored
+  `entity.resolve` prompt only when it equals the previous pairwise default exactly.
 - **R7. Distinct memory.** A pair decided Distinct, by the model or a person, is the candidate's normalized name, the
   node type, and the existing node id. The stage loads the subject's Distinct decisions once per job and never
   suggests such a pair again. (A person's decision on a queued pair also stops it recurring because the new node
@@ -136,7 +145,8 @@ Out of scope:
 
 - **S1. Settings** (`EntityResolution` section of `pneuma.json`, restart required): `Enabled` (true),
   `AutoMergeThreshold` (0.95), `ReviewThreshold` (0.85), `ModelConfirmThreshold` (0.7), `UseModel` (true),
-  `MaxCandidates` (5, 1 to 50), `MaxComparisonNodes` (5000, 100 to 100000), `MaxModelCallsPerJob` (25, 0 to 1000).
+  `MaxCandidates` (5, 1 to 50), `MaxComparisonNodes` (5000, 100 to 100000), `MaxModelCallsPerJob` (25, 0 to 1000;
+  batched calls), `MaxOptionsPerMention` (3, 1 to 5), `MaxMentionsPerCall` (8, 1 to 25).
   Thresholds are clamped to 0 to 1, and a review threshold above the auto-merge threshold is treated as equal to it.
 - **S2. Metrics.** `pneuma_entity_resolutions_total{method,decision}` (one per recorded outcome, plus exact-match
   resolutions are not counted); model calls are timed by the existing
@@ -199,3 +209,15 @@ editId, decidedByUserId, decidedUtc, createdUtc, lastUpdateUtc }`.
     `dotnet run --project src/Test.Automated --framework net10.0` 397 cases, 394 passed, 0 failed, 3 skipped (the
     `EntityResolution` suite's 12 cases all pass); both dashboards lint, test, and build, and their graph folders are
     identical; the SDKs' offline tests pass.
+- 2026-12-16: Batched the model verdict (R6). Measured on a 110-document corpus with qwen3.5:4b, the pairwise judge made
+  about 175 calls (median 40 s of entity resolution per document, p90 260 s, more than extraction), queued behind the
+  runner's two-request limit. Resolution now scores every candidate first and asks about the review band in
+  multiple-choice batches (default 8 candidates per call, 3 options each), so a typical document makes one call.
+  Notes:
+  - `IEntityJudge.JudgeAsync` (pairwise) is replaced by `JudgeBatchAsync`; `EntityJudgeRequest` is replaced by
+    `EntityJudgeBatchRequest`, `EntityJudgeMention`, and `EntityJudgeOption`; `EntityJudgeVerdict` gains `Option`.
+  - A confident "none" now records Distinct for every option shown, where the pairwise judge recorded one pair and moved
+    on to the next match.
+  - Identical names extracted more than once in a job (overlapping classification batches) are asked about once.
+  - The seeded prompt changed; an unedited copy of the previous default is healed on boot (`HealExactPromptAsync`).
+  - New settings `MaxOptionsPerMention` and `MaxMentionsPerCall` are in `docker/pneuma.json` and the Helm values.

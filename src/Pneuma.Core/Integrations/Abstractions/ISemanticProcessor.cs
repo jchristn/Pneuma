@@ -21,6 +21,20 @@ namespace Pneuma.Core.Integrations.Abstractions
         /// <returns>The summary text (empty when none was produced).</returns>
         Task<string> SummarizeAsync(string text, string? summarizationPrompt = null, string? completionEndpointId = null, CancellationToken token = default);
 
+        /// <summary>
+        /// Summarize several cells, several per model call where the backend can (see <see cref="Pneuma.Core.Integrations.SummaryBatching"/>),
+        /// falling back to <see cref="SummarizeAsync"/> for any cell a batched reply did not validly summarize.
+        /// </summary>
+        /// <param name="texts">Cell texts.</param>
+        /// <param name="summarizationPrompt">Optional summarization prompt template, applied to each cell; when null the backend default is used.</param>
+        /// <param name="completionEndpointId">Optional completion endpoint id; when null the endpoint is resolved server-side.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>
+        /// One result per input, in order: the summary (empty when none was produced), or the error that kept the cell from
+        /// having one. Cancellation propagates.
+        /// </returns>
+        Task<List<SummaryResult>> SummarizeBatchAsync(IReadOnlyList<string> texts, string? summarizationPrompt = null, string? completionEndpointId = null, CancellationToken token = default);
+
         /// <summary>Chunk a cell of text into text chunks, without embedding them.</summary>
         /// <param name="text">Cell text.</param>
         /// <param name="options">Optional chunking configuration (strategy, size, overlap); backend defaults when null.</param>

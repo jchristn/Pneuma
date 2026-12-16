@@ -16,8 +16,9 @@ namespace Pneuma.Core.Graph.Resolution
     using Pneuma.Core.Models;
 
     /// <summary>
-    /// Resolves one job's extracted entities to the subject's existing nodes: by alias, then by name similarity, asking the
-    /// judge about pairs in the review band, and folding together candidates of the same job that name one entity. Writes the
+    /// Resolves one job's extracted entities to the subject's existing nodes: by alias, then by name similarity, then (for
+    /// names in the review band, collected in a first pass) by asking the judge in batches which of each name's best matches
+    /// it is, if any; and folding together candidates of the same job that name one entity. Writes the
     /// decision onto each candidate (<see cref="CandidateNode.ResolvedNodeId"/>, or its canonical name for a within-job fold)
     /// and returns the outcomes to record. One instance serves one job: it caches the subject's nodes per type and the
     /// remembered Distinct pairs.
@@ -48,7 +49,7 @@ namespace Pneuma.Core.Graph.Resolution
         /// <param name="graph">The tenant's graph repository.</param>
         /// <param name="db">Database driver (remembered decisions).</param>
         /// <param name="settings">Entity resolution settings.</param>
-        /// <param name="judge">The judge for the review band, or null to queue those pairs for review without asking.</param>
+        /// <param name="judge">The judge for the review band, or null to queue those names for review without asking.</param>
         /// <exception cref="ArgumentNullException">Thrown when a required argument is null.</exception>
         public EntityResolver(IGraphRepository graph, DatabaseDriverBase db, EntityResolutionSettings settings, IEntityJudge? judge)
         {
@@ -84,6 +85,8 @@ namespace Pneuma.Core.Graph.Resolution
             if (subgraph == null) throw new ArgumentNullException(nameof(subgraph));
             EntityResolutionOutcome outcome = new EntityResolutionOutcome();
             List<CandidateNode> unresolved = new List<CandidateNode>();
+            List<EntityReviewMention> reviewBand = new List<EntityReviewMention>();
+            Dictionary<string, EntityReviewMention> reviewByKey = new Dictionary<string, EntityReviewMention>(StringComparer.Ordinal);
             double auto = _Settings.AutoMergeThreshold;
             double review = _Settings.ReviewThresholdInEffect();
             await EnsureDistinctAsync(tenantId, subjectId, token).ConfigureAwait(false);
@@ -148,67 +151,26 @@ namespace Pneuma.Core.Graph.Resolution
                     continue;
                 }
 
-                // 3. The review band: ask the judge, best match first, until it says yes, is unsure, or calls run out.
-                EntityCandidateMatch? queued = null;
-                string? queuedReason = null;
-                bool queuedByModel = false;
-                bool resolved = false;
-                foreach (EntityCandidateMatch match in matches)
+                // 3. The review band: collect the name with its best matches; the model is asked in batches below.
+                string reviewKey = (candidate.NodeType ?? String.Empty).ToLowerInvariant() + "|" + normalized + "|" + String.Join(" ", canonicalTokens);
+                if (!reviewByKey.TryGetValue(reviewKey, out EntityReviewMention? mention))
                 {
-                    if (_Judge == null || !_Settings.UseModel || outcome.ModelCalls >= _Settings.MaxModelCallsPerJob)
+                    mention = new EntityReviewMention
                     {
-                        queued = match;
-                        queuedReason = _Judge == null || !_Settings.UseModel
-                            ? "Name similarity " + match.Score.ToString("F2", CultureInfo.InvariantCulture) + " is in the review band; the model is not used."
-                            : "Name similarity " + match.Score.ToString("F2", CultureInfo.InvariantCulture) + " is in the review band; the job's model calls are used up.";
-                        break;
-                    }
-
-                    EntityJudgeRequest request = await BuildRequestAsync(candidate, match, cells, token).ConfigureAwait(false);
-                    outcome.ModelCalls++;
-                    EntityJudgeVerdict verdict;
-                    try
-                    {
-                        verdict = await _Judge.JudgeAsync(request, token).ConfigureAwait(false);
-                    }
-                    catch (Exception e) when (!(e is OperationCanceledException))
-                    {
-                        verdict = EntityJudgeVerdict.Unsure("The model call failed: " + e.Message);
-                    }
-
-                    bool confident = verdict.Confidence >= _Settings.ModelConfirmThreshold;
-                    if (verdict.Answer == EntityJudgeAnswerEnum.Yes && confident)
-                    {
-                        candidate.ResolvedNodeId = match.Node.Id;
-                        outcome.Model++;
-                        outcome.Pending.Add(Pending(candidate, tenantId, subjectId, jobId, normalized, match.Node, match.Score, EntityResolutionMethodEnum.Model, EntityResolutionDecisionEnum.Merged,
-                            ModelReason("same", verdict), false));
-                        resolved = true;
-                        break;
-                    }
-                    if (verdict.Answer == EntityJudgeAnswerEnum.No && confident)
-                    {
-                        outcome.Distinct++;
-                        Remember(candidate.NodeType, normalized, match.Node.Id);
-                        outcome.Pending.Add(Pending(candidate, tenantId, subjectId, jobId, normalized, match.Node, match.Score, EntityResolutionMethodEnum.Model, EntityResolutionDecisionEnum.Distinct,
-                            ModelReason("different", verdict), true));
-                        continue;
-                    }
-                    queued = match;
-                    queuedReason = ModelReason("unsure", verdict);
-                    queuedByModel = true;
-                    break;
+                        NodeType = candidate.NodeType!,
+                        Normalized = normalized,
+                        Matches = matches.Take(_Settings.MaxOptionsPerMention).ToList()
+                    };
+                    reviewByKey[reviewKey] = mention;
+                    reviewBand.Add(mention);
                 }
-
-                if (resolved) continue;
-                if (queued != null)
-                {
-                    outcome.Review++;
-                    outcome.Pending.Add(Pending(candidate, tenantId, subjectId, jobId, normalized, queued.Node, queued.Score, queuedByModel ? EntityResolutionMethodEnum.Model : EntityResolutionMethodEnum.Similarity,
-                        EntityResolutionDecisionEnum.Review, queuedReason, true));
-                }
+                mention.Candidates.Add(candidate);
                 unresolved.Add(candidate);
             }
+
+            // 3b. Ask the judge about the review band, at most MaxMentionsPerCall mentions per call and MaxModelCallsPerJob calls.
+            await JudgeReviewBandAsync(reviewBand, outcome, tenantId, subjectId, jobId, cells, token).ConfigureAwait(false);
+            unresolved = unresolved.Where(c => String.IsNullOrEmpty(c.ResolvedNodeId)).ToList();
 
             // 4. Within the job: a new entity that another new entity of the same job names again maps to one node.
             List<CandidateNode> kept = new List<CandidateNode>();
@@ -340,47 +302,187 @@ namespace Pneuma.Core.Graph.Resolution
             _Distinct = set;
         }
 
-        private async Task<EntityJudgeRequest> BuildRequestAsync(CandidateNode candidate, EntityCandidateMatch match, List<ExtractedCell>? cells, CancellationToken token)
+        private async Task JudgeReviewBandAsync(
+            List<EntityReviewMention> reviewBand,
+            EntityResolutionOutcome outcome,
+            string tenantId,
+            string subjectId,
+            string jobId,
+            List<ExtractedCell>? cells,
+            CancellationToken token)
         {
-            StringBuilder candidateContext = new StringBuilder();
-            if (!String.IsNullOrWhiteSpace(candidate.Content)) candidateContext.Append(candidate.Content!.Trim()).Append(' ');
-            string? passage = Passage(candidate.Name, cells);
-            if (passage != null) candidateContext.Append("Passage: \"").Append(passage).Append('"');
-
-            StringBuilder existingContext = new StringBuilder();
-            List<string> aliases = EntityAliases.DisplayAliases(match.Node);
-            if (aliases.Count > 0) existingContext.Append("Also known as: ").Append(String.Join("; ", aliases.Take(5))).Append(". ");
-            if (!String.IsNullOrWhiteSpace(match.Node.Content))
+            bool modelUsable = _Judge != null && _Settings.UseModel;
+            int index = 0;
+            while (index < reviewBand.Count)
             {
-                string content = match.Node.Content!.Trim();
-                existingContext.Append(content.Length > 300 ? content.Substring(0, 300) + "…" : content).Append(' ');
+                token.ThrowIfCancellationRequested();
+                if (!modelUsable || outcome.ModelCalls >= _Settings.MaxModelCallsPerJob)
+                {
+                    // Without the model, or once its calls are used up, the rest of the band is queued by similarity alone.
+                    for (int i = index; i < reviewBand.Count; i++)
+                    {
+                        EntityReviewMention mention = reviewBand[i];
+                        EntityCandidateMatch best = mention.Matches[0];
+                        string reason = "Name similarity " + best.Score.ToString("F2", CultureInfo.InvariantCulture) + " is in the review band; " +
+                            (modelUsable ? "the job's model calls are used up." : "the model is not used.");
+                        QueueForReview(mention, best, outcome, tenantId, subjectId, jobId, EntityResolutionMethodEnum.Similarity, reason);
+                    }
+                    return;
+                }
+
+                int count = Math.Min(_Settings.MaxMentionsPerCall, reviewBand.Count - index);
+                List<EntityReviewMention> batch = reviewBand.GetRange(index, count);
+                index += count;
+                EntityJudgeBatchRequest request = await BuildBatchRequestAsync(batch, cells, token).ConfigureAwait(false);
+                outcome.ModelCalls++;
+                List<EntityJudgeVerdict>? verdicts = null;
+                string? failure = null;
+                try
+                {
+                    verdicts = await _Judge!.JudgeBatchAsync(request, token).ConfigureAwait(false);
+                }
+                catch (Exception e) when (!(e is OperationCanceledException))
+                {
+                    failure = "The model call failed: " + e.Message;
+                }
+
+                for (int i = 0; i < batch.Count; i++)
+                {
+                    EntityJudgeVerdict? verdict = verdicts != null && i < verdicts.Count ? verdicts[i] : null;
+                    if (verdict == null) verdict = EntityJudgeVerdict.Unsure(failure ?? "The model gave no answer for this mention.");
+                    ApplyVerdict(batch[i], request.Mentions[i], verdict, outcome, tenantId, subjectId, jobId);
+                }
+            }
+        }
+
+        private void ApplyVerdict(
+            EntityReviewMention mention,
+            EntityJudgeMention asked,
+            EntityJudgeVerdict verdict,
+            EntityResolutionOutcome outcome,
+            string tenantId,
+            string subjectId,
+            string jobId)
+        {
+            bool confident = verdict.Confidence >= _Settings.ModelConfirmThreshold;
+            EntityCandidateMatch? chosen = null;
+            if (verdict.Answer == EntityJudgeAnswerEnum.Yes && confident)
+            {
+                EntityJudgeOption? option = asked.Option(verdict.Option);
+                int position = option == null ? -1 : asked.Options.IndexOf(option);
+                if (position >= 0 && position < mention.Matches.Count) chosen = mention.Matches[position];
+            }
+
+            if (chosen != null)
+            {
+                foreach (CandidateNode candidate in mention.Candidates)
+                {
+                    candidate.ResolvedNodeId = chosen.Node.Id;
+                    outcome.Model++;
+                    outcome.Pending.Add(Pending(candidate, tenantId, subjectId, jobId, mention.Normalized, chosen.Node, chosen.Score, EntityResolutionMethodEnum.Model, EntityResolutionDecisionEnum.Merged,
+                        ModelReason("same", verdict), false));
+                }
+                return;
+            }
+
+            if (verdict.Answer == EntityJudgeAnswerEnum.No && confident)
+            {
+                // None of the options: every option shown is remembered as Distinct, recorded once (later candidates with the
+                // same name would have skipped the remembered pairs, as they do across jobs).
+                CandidateNode first = mention.Candidates[0];
+                foreach (EntityCandidateMatch match in mention.Matches)
+                {
+                    outcome.Distinct++;
+                    Remember(mention.NodeType, mention.Normalized, match.Node.Id);
+                    outcome.Pending.Add(Pending(first, tenantId, subjectId, jobId, mention.Normalized, match.Node, match.Score, EntityResolutionMethodEnum.Model, EntityResolutionDecisionEnum.Distinct,
+                        ModelReason("different", verdict), true));
+                }
+                outcome.DistinctSkipped += (mention.Candidates.Count - 1) * mention.Matches.Count;
+                return;
+            }
+
+            QueueForReview(mention, mention.Matches[0], outcome, tenantId, subjectId, jobId, EntityResolutionMethodEnum.Model, ModelReason("unsure", verdict));
+        }
+
+        private static void QueueForReview(
+            EntityReviewMention mention,
+            EntityCandidateMatch match,
+            EntityResolutionOutcome outcome,
+            string tenantId,
+            string subjectId,
+            string jobId,
+            EntityResolutionMethodEnum method,
+            string reason)
+        {
+            foreach (CandidateNode candidate in mention.Candidates)
+            {
+                outcome.Review++;
+                outcome.Pending.Add(Pending(candidate, tenantId, subjectId, jobId, mention.Normalized, match.Node, match.Score, method, EntityResolutionDecisionEnum.Review, reason, true));
+            }
+        }
+
+        private async Task<EntityJudgeBatchRequest> BuildBatchRequestAsync(List<EntityReviewMention> batch, List<ExtractedCell>? cells, CancellationToken token)
+        {
+            EntityJudgeBatchRequest request = new EntityJudgeBatchRequest();
+            for (int i = 0; i < batch.Count; i++)
+            {
+                EntityReviewMention mention = batch[i];
+                CandidateNode candidate = mention.Candidates[0];
+                StringBuilder candidateContext = new StringBuilder();
+                if (!String.IsNullOrWhiteSpace(candidate.Content)) candidateContext.Append(candidate.Content!.Trim()).Append(' ');
+                string? passage = Passage(candidate.Name, cells);
+                if (passage != null) candidateContext.Append("Passage: \"").Append(passage).Append('"');
+
+                EntityJudgeMention asked = new EntityJudgeMention
+                {
+                    Number = i + 1,
+                    CandidateName = candidate.Name,
+                    CandidateType = candidate.NodeType,
+                    CandidateContext = candidateContext.ToString().Trim()
+                };
+                for (int j = 0; j < mention.Matches.Count; j++)
+                {
+                    EntityCandidateMatch match = mention.Matches[j];
+                    asked.Options.Add(new EntityJudgeOption
+                    {
+                        Label = EntityJudgeBatchRequest.LabelAt(j),
+                        Name = match.Node.Name,
+                        Type = match.Node.NodeType,
+                        Context = await OptionContextAsync(match.Node, token).ConfigureAwait(false),
+                        Score = match.Score
+                    });
+                }
+                request.Mentions.Add(asked);
+            }
+            return request;
+        }
+
+        private async Task<string> OptionContextAsync(GraphNode node, CancellationToken token)
+        {
+            StringBuilder context = new StringBuilder();
+            List<string> aliases = EntityAliases.DisplayAliases(node);
+            if (aliases.Count > 0) context.Append("Also known as: ").Append(String.Join("; ", aliases.Take(5))).Append(". ");
+            if (!String.IsNullOrWhiteSpace(node.Content))
+            {
+                string content = node.Content!.Trim();
+                context.Append(content.Length > 160 ? content.Substring(0, 160) + "…" : content).Append(' ');
             }
             try
             {
-                List<GraphNode> neighbors = await _Graph.GetNeighborsAsync(match.Node.Id, token).ConfigureAwait(false);
+                List<GraphNode> neighbors = await _Graph.GetNeighborsAsync(node.Id, token).ConfigureAwait(false);
                 List<string> related = neighbors
                     .Where(n => n != null && !GraphCurationService.SystemNodeTypes.Contains(n.NodeType ?? String.Empty) && !String.IsNullOrWhiteSpace(n.Name))
                     .Select(n => n.Name + " (" + n.NodeType + ")")
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .Take(5)
                     .ToList();
-                if (related.Count > 0) existingContext.Append("Related to: ").Append(String.Join(", ", related)).Append('.');
+                if (related.Count > 0) context.Append("Related to: ").Append(String.Join(", ", related)).Append('.');
             }
             catch (Exception e) when (!(e is OperationCanceledException))
             {
                 // Neighbors are optional context.
             }
-
-            return new EntityJudgeRequest
-            {
-                CandidateName = candidate.Name,
-                CandidateType = candidate.NodeType,
-                CandidateContext = candidateContext.ToString().Trim(),
-                ExistingName = match.Node.Name,
-                ExistingType = match.Node.NodeType,
-                ExistingContext = existingContext.ToString().Trim(),
-                Score = match.Score
-            };
+            return context.ToString().Trim();
         }
 
         /// <summary>The part of the first cell that mentions the name (or its last word), about 300 characters around it.</summary>

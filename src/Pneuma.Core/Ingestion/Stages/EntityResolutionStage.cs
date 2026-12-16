@@ -13,7 +13,8 @@ namespace Pneuma.Core.Ingestion.Stages
 
     /// <summary>
     /// Resolves the canonicalized candidate entities to the subject's existing nodes before the graph merge: by alias, by name
-    /// similarity, and, for pairs that are similar but not certainly the same, by asking the subject's model. A candidate
+    /// similarity, and, for names that are similar but not certainly the same, by asking the subject's model in batched
+    /// multiple-choice calls which of their best matches each one is, if any. A candidate
     /// resolved to an existing node carries that node's id into the graph merge; doubtful pairs are queued for review, and
     /// pairs judged different are remembered. The stage never fails a job: an error leaves the remaining candidates to the
     /// exact-match merge and adds a warning.

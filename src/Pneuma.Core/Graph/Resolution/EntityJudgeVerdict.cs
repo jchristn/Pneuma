@@ -3,13 +3,16 @@ namespace Pneuma.Core.Graph.Resolution
     using System;
     using Pneuma.Core.Enums;
 
-    /// <summary>A judge's answer for one pair.</summary>
+    /// <summary>A judge's answer for one mention.</summary>
     public class EntityJudgeVerdict
     {
         #region Public-Members
 
-        /// <summary>Same, different, or unsure.</summary>
+        /// <summary>Yes (the chosen option is the same entity), No (none of the options is), or unsure.</summary>
         public EntityJudgeAnswerEnum Answer { get; set; } = EntityJudgeAnswerEnum.Unsure;
+
+        /// <summary>The label of the chosen option when <see cref="Answer"/> is Yes; otherwise null.</summary>
+        public string? Option { get; set; } = null;
 
         /// <summary>The judge's confidence, 0 to 1 (0.5 when it gave none).</summary>
         public double Confidence

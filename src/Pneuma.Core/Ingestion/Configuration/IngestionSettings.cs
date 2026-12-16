@@ -2,6 +2,7 @@ namespace Pneuma.Core.Ingestion.Configuration
 {
     using System;
     using Pneuma.Core.Ingestion.Enums;
+    using Pneuma.Core.Integrations;
     using Pneuma.Core.Integrations.Implementations;
 
     /// <summary>
@@ -141,6 +142,18 @@ namespace Pneuma.Core.Ingestion.Configuration
         }
 
         /// <summary>
+        /// Most cells summarized per model call. Cells are sent numbered and the reply is mapped back by number; a cell the
+        /// reply does not validly summarize is summarized on its own. A batch also stops at
+        /// <see cref="SummaryBatching.MaxBatchCharacters"/> characters of cell text, and a longer
+        /// cell is sent alone. 1 summarizes one cell per call, as before. Default 5; clamped to [1, 20].
+        /// </summary>
+        public int SummarizationBatchSize
+        {
+            get { return _SummarizationBatchSize; }
+            set { _SummarizationBatchSize = Math.Clamp(value, 1, SummaryBatching.MaxBatchCells); }
+        }
+
+        /// <summary>
         /// Number of cells classified per model call. A document with more cells than this is split into batches
         /// that are classified independently and merged, so no single classification call carries an unbounded
         /// prompt that a slow model cannot finish in time. Default 25; clamped to [1, 100000].
@@ -227,6 +240,7 @@ namespace Pneuma.Core.Ingestion.Configuration
         private int _StageTimeoutSeconds = 900;
         private int _SummarizationMinCellLength = 128;
         private int _SummarizationConcurrency = 4;
+        private int _SummarizationBatchSize = 5;
         private int _ClassificationBatchSize = 25;
         private int _ClassificationBatchOverlap = 3;
         private int _ClassificationBatchConcurrency = 4;

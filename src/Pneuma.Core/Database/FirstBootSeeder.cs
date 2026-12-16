@@ -313,6 +313,9 @@ namespace Pneuma.Core.Database
             // prefix matches the old stored default so only unedited copies are healed.
             await HealPromptAsync(db, "user.answer", "You are answering a fan's question", DefaultUserAnswerPrompt, "user's question about the subject", token).ConfigureAwait(false);
             await HealExactPromptAsync(db, "ontology.classify.format", PolyPromptClassifier.PreviousOutputContract, PolyPromptClassifier.DefaultOutputContract, token).ConfigureAwait(false);
+            // The entity.resolve prompt moved from one yes/no pair per call to batched multiple choice; an unedited copy of the
+            // pairwise default is replaced, an edited one is left alone (the batch's user message restates the answer format).
+            await HealExactPromptAsync(db, ModelEntityJudge.PromptKey, ModelEntityJudge.PreviousPrompt, ModelEntityJudge.DefaultPrompt, token).ConfigureAwait(false);
             await HealPromptAsync(db, "assistant.system", "You are Pneuma's knowledge assistant.", DefaultAssistantSystemPrompt, "hybrid (keyword + semantic) search", token).ConfigureAwait(false);
         }
 

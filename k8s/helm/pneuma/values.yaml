@@ -299,7 +299,8 @@ server:
       cacheRetentionDays: 90
     # Entity resolution during ingestion (see docs/ENTITY_RESOLUTION.md): extracted entities that are not an exact
     # name match are matched to existing nodes by alias and name similarity; at or above autoMergeThreshold they
-    # resolve, between reviewThreshold and autoMergeThreshold the subject's model is asked, below it they stay new.
+    # resolve, between reviewThreshold and autoMergeThreshold the subject's model is asked (in batches of up to
+    # maxMentionsPerCall names, each with its maxOptionsPerMention best matches), below it they stay new.
     entityResolution:
       enabled: true
       autoMergeThreshold: 0.95
@@ -309,6 +310,8 @@ server:
       maxCandidates: 5
       maxComparisonNodes: 5000
       maxModelCallsPerJob: 25
+      maxOptionsPerMention: 3
+      maxMentionsPerCall: 8
 
 # ---------------------------------------------------------------------------------------------------------------
 # Dashboards (nginx serving the built SPA on port 80). The dashboards have no build-time API URL: the login

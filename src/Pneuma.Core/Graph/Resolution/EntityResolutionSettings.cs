@@ -30,14 +30,17 @@ namespace Pneuma.Core.Graph.Resolution
             set { _ReviewThreshold = Clamp01(value, 0.85); }
         }
 
-        /// <summary>The model's yes or no counts only at or above this confidence; otherwise the pair is queued for review. Default 0.7; clamped to [0, 1].</summary>
+        /// <summary>
+        /// The model's choice of an option, or its answer that none of the options is the mention, counts only at or above this
+        /// confidence; otherwise the mention is queued for review. Default 0.7; clamped to [0, 1].
+        /// </summary>
         public double ModelConfirmThreshold
         {
             get { return _ModelConfirmThreshold; }
             set { _ModelConfirmThreshold = Clamp01(value, 0.7); }
         }
 
-        /// <summary>Ask the subject's model about pairs in the review band. When false they go straight to the review queue. Default true.</summary>
+        /// <summary>Ask the subject's model about mentions in the review band. When false they go straight to the review queue. Default true.</summary>
         public bool UseModel { get; set; } = true;
 
         /// <summary>The most existing nodes kept as candidates for one extracted entity. Default 5; clamped to [1, 50].</summary>
@@ -54,11 +57,31 @@ namespace Pneuma.Core.Graph.Resolution
             set { _MaxComparisonNodes = Math.Clamp(value, 100, 100000); }
         }
 
-        /// <summary>The most model calls one job makes; further uncertain pairs are queued for review. Default 25; clamped to [0, 1000].</summary>
+        /// <summary>
+        /// The most model calls one job makes. Each call carries up to <see cref="MaxMentionsPerCall"/> mentions; mentions left
+        /// over once the calls are used up are queued for review. Default 25; clamped to [0, 1000].
+        /// </summary>
         public int MaxModelCallsPerJob
         {
             get { return _MaxModelCallsPerJob; }
             set { _MaxModelCallsPerJob = Math.Clamp(value, 0, 1000); }
+        }
+
+        /// <summary>
+        /// The most existing nodes offered to the model as options for one mention in the review band, best name similarity
+        /// first. Default 3; clamped to [1, 5].
+        /// </summary>
+        public int MaxOptionsPerMention
+        {
+            get { return _MaxOptionsPerMention; }
+            set { _MaxOptionsPerMention = Math.Clamp(value, 1, EntityJudgeBatchRequest.Labels.Length); }
+        }
+
+        /// <summary>The most mentions sent to the model in one call. Default 8; clamped to [1, 25].</summary>
+        public int MaxMentionsPerCall
+        {
+            get { return _MaxMentionsPerCall; }
+            set { _MaxMentionsPerCall = Math.Clamp(value, 1, 25); }
         }
 
         #endregion
@@ -71,6 +94,8 @@ namespace Pneuma.Core.Graph.Resolution
         private int _MaxCandidates = 5;
         private int _MaxComparisonNodes = 5000;
         private int _MaxModelCallsPerJob = 25;
+        private int _MaxOptionsPerMention = 3;
+        private int _MaxMentionsPerCall = 8;
 
         #endregion
 

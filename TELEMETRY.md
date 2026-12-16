@@ -105,7 +105,8 @@ See [`docs/ONTOLOGY.md`](docs/ONTOLOGY.md).
   different, pairs queued for review, and people's decisions and manual merges (`method` `Manual`). `decision` is
   `Merged`, `Distinct`, or `Review`. A growing `Review` count means the queue needs attention; many `Model`/`Distinct`
   outcomes with few `Merged` suggest the review threshold is too low. The model calls themselves appear as
-  `pneuma_integration_requests_total{service="polyprompt",operation="entity_resolve"}`.
+  `pneuma_integration_requests_total{service="polyprompt",operation="entity_resolve"}`, one per batched call (several
+  extracted entities per call), so the call count is lower than the number of entities judged.
 - `pneuma_graph_suppressed_candidates_total{kind}` — nodes and relationships ingestion skipped because a curator
   deleted them with suppression.
 - `pneuma_graph_relationships_superseded_total` — relationships ingestion closed (set `validTo`) because a newer dated

@@ -219,7 +219,9 @@ label.has-tip, dt.has-tip { text-decoration: underline dotted var(--color-border
   font-size: var(--font-size-xs); color: var(--color-text-secondary);
 }
 
-.workspace { grid-row: 2; grid-column: 2; overflow-y: auto; padding: var(--spacing-xl); }
+/* Every view shares this padding and the tab spacing below, so the tab bar never moves when switching tabs. The
+   scrollbar gutter is reserved so scrolling views and full-height views (chat, graph) line up horizontally too. */
+.workspace { grid-row: 2; grid-column: 2; overflow-y: auto; scrollbar-gutter: stable; padding: var(--spacing-xl); }
 
 /* ============================================================= topbar */
 .topbar {
@@ -662,11 +664,11 @@ label.has-tip, dt.has-tip { text-decoration: underline dotted var(--color-border
 /* When the chat view is mounted, the workspace must not scroll — only the inner message list does. */
 .workspace:has(.chat-view) { overflow: hidden; display: flex; flex-direction: column; }
 .workspace:has(.chat-view) .chat-view { flex: 1 1 auto; }
-/* The graph view is canvas-first: it fills the workspace with tighter padding and scrolls inside its tabs. */
-.workspace:has(.gx-view) { overflow: hidden; display: flex; flex-direction: column; padding: var(--spacing-md) var(--spacing-lg); }
-.workspace:has(.gx-view) > .workspace-tabs { margin-bottom: var(--spacing-sm); }
-.workspace:has(.gx-view) .gx-view { flex: 1 1 auto; }
-@media (max-width: 640px) { .workspace:has(.gx-view) { padding: var(--spacing-sm); } }
+/* The graph view is canvas-first: it fills the workspace and scrolls inside its tabs. Layout only; it keeps the
+   shared padding and tab spacing so nothing above it moves. */
+.workspace:has(.gx-view) { overflow: hidden; display: flex; flex-direction: column; }
+.workspace:has(.gx-view) > .workspace-tabs, .workspace:has(.chat-view) > .workspace-tabs { flex: 0 0 auto; }
+.workspace:has(.gx-view) .gx-view { flex: 1 1 auto; min-height: 0; }
 .chat-view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex: 0 0 auto; }
 .chat-view-head .page-title, .chat-view-head .page-subtitle { margin-bottom: 0.15rem; }
 .chat-head-actions { display: flex; align-items: center; gap: 0.6rem; flex: 0 0 auto; }

@@ -76,6 +76,35 @@ namespace Pneuma.Core.Integrations.Implementations
         }
 
         /// <inheritdoc />
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="texts"/> is null.</exception>
+        public async Task<List<SummaryResult>> SummarizeBatchAsync(IReadOnlyList<string> texts, string? summarizationPrompt = null, string? completionEndpointId = null, CancellationToken token = default)
+        {
+            if (texts == null) throw new ArgumentNullException(nameof(texts));
+            List<SummaryResult> results = new List<SummaryResult>();
+            if (texts.Count == 0) return results;
+
+            ModelRunner? runner = await ResolveRunnerAsync(completionEndpointId, token).ConfigureAwait(false);
+            if (runner == null)
+            {
+                _Logging.Warn("[NativeSemanticProcessor] no completion endpoint available for summarization");
+                foreach (string text in texts) results.Add(new SummaryResult());
+                return results;
+            }
+
+            CompletionClientBase client = BuildClient(runner);
+            string systemPrompt = SummaryBatching.BuildSystemPrompt(summarizationPrompt);
+            Func<IReadOnlyList<string>, CancellationToken, Task<string>> batchCall = async (batch, ct) =>
+            {
+                CompletionOptions options = new CompletionOptions { Temperature = 0.1, MaxTokens = SummaryBatching.MaxTokensFor(batch.Count), SystemPrompt = systemPrompt };
+                ChatResponse response = await client.ChatAsync(SummaryBatching.BuildUserPrompt(batch), options, ct).ConfigureAwait(false);
+                if (response == null || !response.Success) throw ModelResponseErrors.ToException("summarization", response?.Error);
+                return response.Text ?? String.Empty;
+            };
+            Func<string, CancellationToken, Task<string>> singleCall = (text, ct) => SummarizeAsync(text, summarizationPrompt, completionEndpointId, ct);
+            return await SummaryBatching.ExecuteAsync(texts, batchCall, singleCall, SummaryBatching.MaxBatchCells, SummaryBatching.MaxBatchCharacters, _Logging, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
         public async Task<List<SemanticChunk>> ChunkAsync(string text, ChunkingOptions? options = null, CancellationToken token = default)
         {
             List<SemanticChunk> chunks = new List<SemanticChunk>();

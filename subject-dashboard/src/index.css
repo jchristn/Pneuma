@@ -1008,9 +1008,10 @@ select {
 /* When the chat view is mounted, the content area must not scroll — only the inner message list does. */
 .dashboard-main:has(.chat-view) { overflow: hidden; display: flex; flex-direction: column; }
 .dashboard-main:has(.chat-view) .chat-view { flex: 1 1 auto; }
-/* The graph view is canvas-first: it fills the content area with tighter padding and scrolls inside its tabs. */
-.dashboard-main:has(.gx-view) { overflow: hidden; display: flex; flex-direction: column; padding: 14px 18px; }
-.dashboard-main:has(.gx-view) .gx-view { flex: 1 1 auto; }
+/* The graph view is canvas-first: it fills the content area and scrolls inside its tabs. Layout only; it keeps the
+   shared padding so the page heading does not move between views. */
+.dashboard-main:has(.gx-view) { overflow: hidden; display: flex; flex-direction: column; }
+.dashboard-main:has(.gx-view) .gx-view { flex: 1 1 auto; min-height: 0; }
 .chat-view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex: 0 0 auto; }
 .chat-view-head .page-title, .chat-view-head .page-subtitle { margin-bottom: 0.15rem; }
 .chat-head-actions { display: flex; align-items: center; gap: 0.6rem; flex: 0 0 auto; }

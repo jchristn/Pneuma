@@ -89,8 +89,15 @@ namespace Pneuma.Core.Ingestion.Stages
             set { _EntityResolution = value ?? new EntityResolutionSettings(); }
         }
 
+        /// <summary>Most cells summarized per model call (the ingestion setting). Default 5; clamped to [1, 20].</summary>
+        public int SummarizationBatchSize
+        {
+            get { return _SummarizationBatchSize; }
+            set { _SummarizationBatchSize = Math.Clamp(value, 1, SummaryBatching.MaxBatchCells); }
+        }
+
         /// <summary>
-        /// The judge asked about pairs in the entity resolution review band, replacing the subject's model (tests set a fake).
+        /// The judge asked about mentions in the entity resolution review band, replacing the subject's model (tests set a fake).
         /// Null asks the subject's completion model.
         /// </summary>
         public IEntityJudge? EntityJudge { get; set; } = null;
@@ -101,6 +108,7 @@ namespace Pneuma.Core.Ingestion.Stages
 
         private OntologySettings _Ontology = new OntologySettings();
         private EntityResolutionSettings _EntityResolution = new EntityResolutionSettings();
+        private int _SummarizationBatchSize = 5;
 
         #endregion
 

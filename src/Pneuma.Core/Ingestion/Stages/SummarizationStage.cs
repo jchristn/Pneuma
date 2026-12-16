@@ -8,13 +8,15 @@ namespace Pneuma.Core.Ingestion.Stages
     using Pneuma.Core.Ingestion.Enums;
     using Pneuma.Core.Ingestion.Models;
     using Pneuma.Core.Ingestion.Prompts;
+    using Pneuma.Core.Integrations;
     using Pneuma.Core.Integrations.Models;
     using Pneuma.Core.Observability;
 
     /// <summary>
-    /// Summarizes each substantive cell with bounded per-job concurrency. Short fragments (below the effective
-    /// minimum cell length) are skipped so a large document does not fire a model call per trivial cell; a single
-    /// cell's failure is logged and skipped (non-fatal) while cancellation still propagates.
+    /// Summarizes each substantive cell, several cells per model call (the ingestion's SummarizationBatchSize), with bounded
+    /// per-job concurrency over the batches. Short fragments (below the effective minimum cell length) are skipped so a
+    /// large document does not fire a model call per trivial cell; a cell the batched reply does not validly summarize is
+    /// summarized on its own; a single cell's failure is logged and skipped (non-fatal) while cancellation still propagates.
     /// </summary>
     public class SummarizationStage : IStage
     {
@@ -73,41 +75,66 @@ namespace Pneuma.Core.Ingestion.Stages
             string? firstSummaryError = null;
             if (targets.Count > 0)
             {
-                // Summarize with bounded per-job concurrency (Task.WhenAll gated by a semaphore) so one document does
-                // not issue hundreds of serial model calls and monopolize its stage slot. A single cell's failure is
-                // non-fatal — logged and skipped — so one bad cell cannot thrash the whole job; cancellation still propagates.
+                // Several cells per model call (SummarizationBatchSize, and at most SummaryBatching.MaxBatchCharacters of text),
+                // with bounded per-job concurrency over the batches (Task.WhenAll gated by a semaphore). A cell whose summary
+                // fails is non-fatal — logged, counted, and skipped — so one bad cell cannot thrash the whole job; cancellation
+                // still propagates.
+                List<string> targetTexts = new List<string>(targets.Count);
+                foreach (int cellIndex in targets) targetTexts.Add(cells[cellIndex].Text);
+                List<List<int>> batches = SummaryBatching.Plan(targetTexts, _Deps.SummarizationBatchSize, SummaryBatching.MaxBatchCharacters);
+
                 CellSummary?[] produced = new CellSummary?[targets.Count];
                 using (SemaphoreSlim gate = new SemaphoreSlim(summarizationConcurrency, summarizationConcurrency))
                 {
-                    List<Task> tasks = new List<Task>(targets.Count);
-                    for (int slot = 0; slot < targets.Count; slot++)
+                    List<Task> tasks = new List<Task>(batches.Count);
+                    foreach (List<int> batch in batches)
                     {
-                        int resultIndex = slot;
-                        int cellIndex = targets[slot];
+                        List<int> slots = batch;
                         tasks.Add(Task.Run(async () =>
                         {
                             await gate.WaitAsync(token).ConfigureAwait(false);
                             try
                             {
-                                string summary = await _Deps.Processor.SummarizeAsync(cells[cellIndex].Text, summarizationPrompt, job.CompletionEndpointId, token).ConfigureAwait(false);
-                                if (!String.IsNullOrWhiteSpace(summary))
+                                List<string> texts = new List<string>(slots.Count);
+                                foreach (int slot in slots) texts.Add(targetTexts[slot]);
+                                List<SummaryResult> results;
+                                try
                                 {
-                                    produced[resultIndex] = new CellSummary
-                                    {
-                                        CellNodeId = (cellNodeIds != null && cellIndex < cellNodeIds.Count) ? cellNodeIds[cellIndex] : String.Empty,
-                                        Text = summary
-                                    };
+                                    results = await _Deps.Processor.SummarizeBatchAsync(texts, summarizationPrompt, job.CompletionEndpointId, token).ConfigureAwait(false);
                                 }
-                            }
-                            catch (OperationCanceledException)
-                            {
-                                throw;
-                            }
-                            catch (Exception e)
-                            {
-                                _Deps.Logging.Warn("[SummarizationStage] summarization of a cell failed (skipped): " + e.Message);
-                                job.Completeness.IncrementSummariesFailed();
-                                Interlocked.CompareExchange(ref firstSummaryError, e.Message, null);
+                                catch (OperationCanceledException)
+                                {
+                                    throw;
+                                }
+                                catch (Exception e)
+                                {
+                                    // The whole batch failed: each of its cells counts as a failed summary, as a per-cell failure would.
+                                    results = new List<SummaryResult>(slots.Count);
+                                    foreach (int slot in slots) results.Add(new SummaryResult { Error = e.Message });
+                                }
+
+                                for (int k = 0; k < slots.Count; k++)
+                                {
+                                    int resultIndex = slots[k];
+                                    int cellIndex = targets[resultIndex];
+                                    SummaryResult? result = k < results.Count ? results[k] : null;
+                                    if (result == null) continue;
+                                    if (result.Error != null)
+                                    {
+                                        _Deps.Logging.Warn("[SummarizationStage] summarization of a cell failed (skipped): " + result.Error);
+                                        job.Completeness.IncrementSummariesFailed();
+                                        Interlocked.CompareExchange(ref firstSummaryError, result.Error, null);
+                                        continue;
+                                    }
+                                    if (!String.IsNullOrWhiteSpace(result.Summary))
+                                    {
+                                        produced[resultIndex] = new CellSummary
+                                        {
+                                            CellNodeId = (cellNodeIds != null && cellIndex < cellNodeIds.Count) ? cellNodeIds[cellIndex] : String.Empty,
+                                            Text = result.Summary
+                                        };
+                                    }
+                                }
                             }
                             finally
                             {

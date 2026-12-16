@@ -61,6 +61,7 @@
     "stageTimeoutSeconds": 1800,
     "summarizationMinCellLength": 128,
     "summarizationConcurrency": 4,
+    "summarizationBatchSize": 5,
     "classificationBatchSize": 25,
     "classificationBatchOverlap": 3,
     "classificationBatchConcurrency": 4,
@@ -216,7 +217,9 @@
     "useModel": true,
     "maxCandidates": 5,
     "maxComparisonNodes": 5000,
-    "maxModelCallsPerJob": 25
+    "maxModelCallsPerJob": 25,
+    "maxOptionsPerMention": 3,
+    "maxMentionsPerCall": 8
   },
   "audit": {
     "sealerEnabled": true,

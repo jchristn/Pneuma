@@ -23,11 +23,15 @@ For each extracted entity (system nodes such as `Source` and `Cell` are never re
 3. **Similarity.** The entity's name is compared with the names and aliases of the subject's nodes of the same type, and
    the best few (`MaxCandidates`) are kept.
    - At or above `AutoMergeThreshold` (0.95) the entity resolves to the best match.
-   - Between `ReviewThreshold` (0.85) and `AutoMergeThreshold`, the **subject's completion model** is asked whether the
-     two are the same, given both names, both types, what the document says about the mention, and the existing node's
-     aliases, description, and neighbors. A *yes* at or above `ModelConfirmThreshold` (0.7) resolves the entity. A *no*
-     at that confidence marks the pair **Distinct** and the next candidate is tried. Anything else (unsure, low
-     confidence, an unreadable answer, or no model) creates a new node and puts the pair in the **review queue**.
+   - Between `ReviewThreshold` (0.85) and `AutoMergeThreshold`, the entity is put to the **subject's completion model**
+     as a multiple-choice question: which of its best matches (up to `MaxOptionsPerMention`, labeled A, B, C) is the same
+     entity, if any? The model sees the mention's name, type, and what the document says about it, and each option's
+     name, type, aliases, description, and neighbors. It may pick any option, not only the best-scoring one. A pick at
+     or above `ModelConfirmThreshold` (0.7) resolves the entity to that option. *None* at that confidence marks
+     **every** option shown **Distinct**. Anything else (unsure, low confidence, an unreadable answer, a label that was
+     not offered, or no model) creates a new node and puts the pair with the best-scoring option in the **review queue**.
+     The questions are not asked one at a time: they are collected for the whole document first and sent in batches
+     (see [The model call](#the-model-call)).
    - Below `ReviewThreshold` the entity is new.
 4. **Within the document.** New entities of one job that name the same thing (at or above `AutoMergeThreshold`) become one
    node.
@@ -126,17 +130,40 @@ A restart applies changes.
 | `enabled` | `true` | Run the stage. When false, entities resolve by exact canonical name only. |
 | `autoMergeThreshold` | `0.95` | At or above this score an entity resolves without asking. 0–1. |
 | `reviewThreshold` | `0.85` | Below this score an entity is new. Between this and `autoMergeThreshold` the model is asked. 0–1; never above `autoMergeThreshold`. |
-| `modelConfirmThreshold` | `0.7` | The model's yes or no counts only at or above this confidence. 0–1. |
-| `useModel` | `true` | Ask the subject's model about the review band. When false those pairs go straight to the queue. |
+| `modelConfirmThreshold` | `0.7` | The model's pick of an option, or its answer *none*, counts only at or above this confidence. 0–1. |
+| `useModel` | `true` | Ask the subject's model about the review band. When false those entities go straight to the queue. |
 | `maxCandidates` | `5` | Existing nodes kept as candidates for one entity. 1–50. |
 | `maxComparisonNodes` | `5000` | Existing nodes of one type loaded per job for comparison. 100–100000. A subject with more nodes of one type compares against the first ones loaded only. |
-| `maxModelCallsPerJob` | `25` | Model calls one job may make; further doubtful pairs are queued. 0–1000. |
+| `maxModelCallsPerJob` | `25` | Model calls one job may make. Each call carries up to `maxMentionsPerCall` entities; entities left once the calls are used up are queued. 0–1000. |
+| `maxOptionsPerMention` | `3` | Existing nodes offered to the model as options for one entity, best score first. 1–5. |
+| `maxMentionsPerCall` | `8` | Entities put to the model in one call. 1–25. |
 
-The model is the subject's completion (classification) model, so its cost and latency are those of a short
-classification call: 256 output tokens at most, temperature 0. The prompt is the `entity.resolve` prompt, editable per
-tenant and per subject like any other prompt. It must ask for a JSON object
-`{ "same": "yes" | "no" | "unsure", "confidence": 0-1, "reason": "..." }`; the answer is read leniently (code fences,
-`<think>` blocks, booleans, a bare "yes" or "no", and percentages are accepted, and a missing confidence counts as 0.5).
+### The model call
+
+The model is the subject's completion (classification) model. Entity resolution first scores every extracted entity of
+the document without the model, and collects those in the review band; a name the document's extraction produced more
+than once is asked about once. It then asks about them in batches of up to `maxMentionsPerCall` per call, so a
+document typically costs one model call for entity resolution rather than one per doubtful pair. Each call runs at
+temperature 0 with an output budget of 128 tokens plus 96 per entity (at most 4096).
+
+The prompt is the `entity.resolve` prompt (system), editable per tenant and per subject like any other prompt. The user
+message lists the entities, numbered from 1, each with its lettered options, and ends by restating the answer format,
+so an edited prompt that still describes an older format is answered in the current one. The answer is a JSON array
+with one object per entity:
+
+```json
+[{"mention": 1, "choice": "B", "confidence": 0.9, "reason": "Same person, written with initials."},
+ {"mention": 2, "choice": "none", "confidence": 0.8, "reason": "A different company."},
+ {"mention": 3, "choice": "unsure", "confidence": 0.4, "reason": "Not enough context."}]
+```
+
+It is read leniently, one object at a time: code fences and `<think>` blocks are ignored, numbers may be quoted,
+`"Option B"` and an option's position (`2`) are read as its label, percentages are accepted, and a missing confidence
+counts as 0.5. An entity whose object is missing, unreadable, given twice, or names a label it was not offered is
+*unsure*; the other entities of the batch keep their answers. A failed call makes every entity of its batch unsure.
+
+On upgrade, a stored `entity.resolve` prompt that is still the earlier pairwise default (one yes/no pair per call) is
+replaced with the batch prompt; a prompt someone edited is left as it is.
 
 ## Concurrency and replicas
 

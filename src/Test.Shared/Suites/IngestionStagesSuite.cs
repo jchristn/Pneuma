@@ -14,6 +14,7 @@ namespace Test.Shared.Suites
     using Pneuma.Core.Ingestion.Models;
     using Pneuma.Core.Ingestion.Pipeline;
     using Pneuma.Core.Ingestion.Stages;
+    using Pneuma.Core.Integrations;
     using Pneuma.Core.Integrations.Abstractions;
     using Pneuma.Core.Integrations.Interfaces;
     using Pneuma.Core.Integrations.Models;
@@ -378,6 +379,73 @@ namespace Test.Shared.Suites
                             if (ctx.Summaries.Count != 0) throw new Exception("a failed summary must be skipped, leaving no summaries");
                         }),
 
+                    new TestCaseDescriptor("IngestionStages", "Summarization_BatchedMatchesPerCell", "Batched summarization produces the same summaries, on the same cells, with the same counters as one call per cell, in fewer calls",
+                        executeAsync: async ct =>
+                        {
+                            List<ExtractedCell> cells = new List<ExtractedCell>();
+                            List<string> nodeIds = new List<string>();
+                            for (int i = 0; i < 13; i++)
+                            {
+                                // Every third cell is too short to summarize.
+                                string text = i % 3 == 2 ? "heading " + i : "cell " + i + " " + new string((char)('a' + i), 200 + i * 7);
+                                cells.Add(new ExtractedCell { Type = "Text", Text = text });
+                                nodeIds.Add("node" + i);
+                            }
+
+                            await using DatabaseDriverBase db = await TestDatabase.CreateAsync(ct);
+                            FakeRecallDbClient recall = new FakeRecallDbClient();
+                            StageContext perCell = await SeedContextAsync(db, recall, false, ct);
+                            perCell.Cells = cells;
+                            perCell.Merge = new MergeResult { CellNodeIds = nodeIds };
+                            await new SummarizationStage(BuildDeps(db, recall, new FakeLiteGraphClient())).ExecuteAsync(perCell, ct);
+
+                            StageContext batched = await SeedContextAsync(db, recall, false, ct);
+                            batched.Cells = cells;
+                            batched.Merge = new MergeResult { CellNodeIds = nodeIds };
+                            BatchingFakeSemanticProcessor processor = new BatchingFakeSemanticProcessor();
+                            StageDependencies deps = BuildDeps(db, recall, new FakeLiteGraphClient(), processor: processor);
+                            await new SummarizationStage(deps).ExecuteAsync(batched, ct);
+
+                            string expected = String.Join("\n", perCell.Summaries.Select(s => s.CellNodeId + "=" + s.Text));
+                            string actual = String.Join("\n", batched.Summaries.Select(s => s.CellNodeId + "=" + s.Text));
+                            if (perCell.Summaries.Count != 9 || expected != actual) throw new Exception("batched summaries differ from per-cell ones:\n" + expected + "\n---\n" + actual);
+                            if (batched.Job.Completeness.SummariesAttempted != perCell.Job.Completeness.SummariesAttempted || batched.Job.Completeness.SummariesFailed != 0) throw new Exception("completeness counters differ");
+                            if (processor.BatchCalls != 2 || processor.SingleCalls != 0) throw new Exception("nine cells at the default batch size of 5 take two batched calls; got " + processor.BatchCalls + " batched and " + processor.SingleCalls + " single");
+                            if (batched.Message != perCell.Message) throw new Exception("stage messages differ: " + batched.Message + " / " + perCell.Message);
+
+                            // A batch size of 1 is one call per cell.
+                            BatchingFakeSemanticProcessor oneByOne = new BatchingFakeSemanticProcessor();
+                            StageDependencies single = BuildDeps(db, recall, new FakeLiteGraphClient(), processor: oneByOne);
+                            single.SummarizationBatchSize = 1;
+                            StageContext third = await SeedContextAsync(db, recall, false, ct);
+                            third.Cells = cells;
+                            third.Merge = new MergeResult { CellNodeIds = nodeIds };
+                            await new SummarizationStage(single).ExecuteAsync(third, ct);
+                            if (oneByOne.BatchCalls != 0 || oneByOne.SingleCalls != 9 || third.Summaries.Count != 9) throw new Exception("batch size 1 should make nine single calls; got " + oneByOne.BatchCalls + " batched and " + oneByOne.SingleCalls + " single");
+                        }),
+
+                    new TestCaseDescriptor("IngestionStages", "Summarization_BatchedFailureCountsPerCell", "A cell that a batch leaves out and whose own call fails is counted and skipped like a per-cell failure; its batch-mates keep their summaries",
+                        executeAsync: async ct =>
+                        {
+                            await using DatabaseDriverBase db = await TestDatabase.CreateAsync(ct);
+                            FakeRecallDbClient recall = new FakeRecallDbClient();
+                            StageContext ctx = await SeedContextAsync(db, recall, false, ct);
+                            ctx.Cells = new List<ExtractedCell>
+                            {
+                                new ExtractedCell { Type = "Text", Text = "first " + new string('a', 300) },
+                                new ExtractedCell { Type = "Text", Text = "second [fail] " + new string('b', 300) },
+                                new ExtractedCell { Type = "Text", Text = "third " + new string('c', 300) }
+                            };
+                            ctx.Merge = new MergeResult { CellNodeIds = new List<string> { "node0", "node1", "node2" } };
+                            BatchingFakeSemanticProcessor processor = new BatchingFakeSemanticProcessor();
+                            await new SummarizationStage(BuildDeps(db, recall, new FakeLiteGraphClient(), processor: processor)).ExecuteAsync(ctx, ct);
+                            if (ctx.Summaries.Count != 2 || ctx.Summaries[0].CellNodeId != "node0" || ctx.Summaries[1].CellNodeId != "node2") throw new Exception("the batch-mates keep their summaries: " + String.Join(", ", ctx.Summaries.Select(s => s.CellNodeId)));
+                            if (!ctx.Summaries[1].Text.Contains("third", StringComparison.Ordinal)) throw new Exception("a summary landed on the wrong cell");
+                            if (ctx.Job.Completeness.SummariesFailed != 1 || ctx.Job.Completeness.SummariesAttempted != 3) throw new Exception("one failed summary is counted; got " + ctx.Job.Completeness.SummariesFailed);
+                            if (processor.BatchCalls != 1 || processor.SingleCalls != 1) throw new Exception("one batched call and one fallback call; got " + processor.BatchCalls + " and " + processor.SingleCalls);
+                            if (!ctx.Job.Warnings.Any(w => w.Contains("1 of 3 cell summaries failed", StringComparison.Ordinal))) throw new Exception("the failure is a warning: " + String.Join(" | ", ctx.Job.Warnings));
+                        }),
+
                     // ---- Chunking ----
                     new TestCaseDescriptor("IngestionStages", "Chunking_Success", "Chunking produces chunks stamped with their cell node id",
                         executeAsync: async ct =>
@@ -586,6 +654,11 @@ namespace Test.Shared.Suites
             {
                 if (_FailSummarize) throw new InvalidOperationException("simulated summarize failure");
                 return Task.FromResult("summary of: " + text);
+            }
+
+            public Task<List<SummaryResult>> SummarizeBatchAsync(IReadOnlyList<string> texts, string? summarizationPrompt = null, string? completionEndpointId = null, CancellationToken token = default)
+            {
+                return SummaryBatching.ExecuteAsync(texts, null, (text, ct) => SummarizeAsync(text, summarizationPrompt, completionEndpointId, ct), 1, SummaryBatching.MaxBatchCharacters, null, token);
             }
 
             public Task<List<SemanticChunk>> ChunkAsync(string text, ChunkingOptions? options = null, CancellationToken token = default)
