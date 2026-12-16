@@ -1,5 +1,9 @@
 # Enterprise improvements
 
+**Status: complete (2026-12-16).** E2 to E7, E9, E11, E13, E15, and E16 are implemented. The remaining crawler items
+(E1, E10, E12) and E17, which depends on E10 and is merged into it, moved to `NEW_CRAWLERS_PLAN.md`. E8 (OIDC single
+sign-on) was removed for now. E14, E18, E19, and E20 were dropped (see "How to read the table").
+
 This plan draws on a market scan of cognitive knowledge graph (CKG) platforms (`AVAILABLE_CKG_PLATFORMS.md`, Dell
 Project Aegon, 2026-09-28). The scan scored 22 surviving platforms against an enterprise brief. The brief covered
 connecting to data where it lives, an automated unstructured-to-graph pipeline, ontology and rule configurability,
@@ -55,22 +59,21 @@ The table is ordered by Total, descending. Ties are broken by Simplicity.
 
 | Rank | ID | Capability | Inspired by | Simplicity | Value | Total | Also |
 |---:|---|---|---|:---:|:---:|:---:|---|
-| 1 | E1 | SharePoint Online / M365 crawler | Graphwise Connectors, Onyx, Sinequa | 6 | 10 | **16** | ING-A13 |
+| 1 | E1 | SharePoint Online / M365 crawler | Graphwise Connectors, Onyx, Sinequa | 6 | 10 | **16** | Moved to NEW_CRAWLERS_PLAN.md (C1) |
 | 2 | E2 | Reproducible classification | Graphwise (determinism) | 8 | 7 | **15** | Done |
 | 3 | E3 | LLM-assisted ontology authoring | Stardog Voicebox, Graphwise Graph Modeling | 8 | 7 | **15** | Done |
 | 4 | E4 | Ontology constraint rules (lightweight SHACL) | TopQuadrant, eccenca, Stardog | 7 | 8 | **15** | Done |
 | 5 | E5 | Deterministic taxonomy tagging before the LLM | Graphwise Semantic Analytics, Progress Semaphore | 6 | 9 | **15** | Done |
 | 6 | E6 | Standard graph export and taxonomy import | metaphactory, eccenca (openness) | 8 | 6 | **14** | Done |
 | 7 | E7 | Ontology versioning and approval workflow | TopQuadrant EDG, Graphwise | 7 | 7 | **14** | Done |
-| 8 | E8 | OIDC single sign-on | eccenca (Keycloak), Sinequa, Onyx | 6 | 8 | **14** | |
 | 9 | E9 | Entity resolution beyond exact canonical match | Quantexa, Linkurious, Cognee | 5 | 9 | **14** | Done |
-| 10 | E10 | SQL database crawler (rows as documents) | eccenca, Palantir | 7 | 6 | **13** | ING-A19 |
+| 10 | E10 | SQL database crawler (rows as documents) | eccenca, Palantir | 7 | 6 | **13** | Moved to NEW_CRAWLERS_PLAN.md (C2) |
 | 11 | E11 | Helm chart and Kubernetes packaging | Neo4j, Stardog, metaphactory | 6 | 7 | **13** | Done |
-| 12 | E12 | Confluence, Jira, and ServiceNow crawlers | Onyx, Sinequa | 6 | 7 | **13** | ING-A15 |
+| 12 | E12 | Confluence, Jira, and ServiceNow crawlers | Onyx, Sinequa | 6 | 7 | **13** | Moved to NEW_CRAWLERS_PLAN.md (C3) |
 | 13 | E13 | Tamper-evident provenance | Fluree | 7 | 5 | **12** | Done |
 | 15 | E15 | Temporal facts (valid time) | Graphiti | 5 | 7 | **12** | Done |
 | 16 | E16 | Interactive graph explorer | Hume, Linkurious, metaphactory | 5 | 7 | **12** | Done |
-| 17 | E17 | Declarative structured-to-graph mapping | eccenca, Palantir Pipeline Builder | 4 | 8 | **12** | |
+| 17 | E17 | Declarative structured-to-graph mapping | eccenca, Palantir Pipeline Builder | 4 | 8 | **12** | Merged into E10 (C2) |
 
 How to read the table:
 
@@ -82,7 +85,8 @@ How to read the table:
   (ontology score 3.0). E2 and E7 reinforce each other: a classification is reproducible only if it records the
   ontology version that produced it.
 - **Enterprise blockers (E1, E8, E11).** These are the concrete reasons the scan gave for Pneuma's low scores on
-  connectivity (3.0), operability (2.5), and deployment (capped at 4.0).
+  connectivity (3.0), operability (2.5), and deployment (capped at 4.0). E11 is done, E1 moved to
+  `NEW_CRAWLERS_PLAN.md`, and E8 (OIDC single sign-on) was removed for now.
 - **Out of scope (E14, E18, E19, E20).** Query-time inference rules (E14) were dropped: the only real use, type
   hierarchy and transitive containment, is covered by the ontology and by explicit edges. Source permission mirroring
   (E18) was dropped because the graph is treated as a new data asset with its own access control (tenants, subjects,
@@ -99,21 +103,7 @@ Postman, docs, and Touchstone tests with positive and negative cases.
 
 ### E1. SharePoint Online / M365 crawler (ING-A13)
 
-**Why.** SharePoint is the conspicuous gap the scan names, given the size of enterprise M365 estates. Only Graphwise and
-Squirro among the tier-2 vendors ship a credible first-party M365 crawler.
-
-**Design.** A `SharePoint` crawl plan type on the existing crawl plan framework (see `docs/CRAWLING.md` and `archive/ADDING_CRAWLERS.md`). It
-authenticates with an Entra ID app registration (client credentials; the secret or certificate is write-only). It
-enumerates sites, drives, and folders through Microsoft Graph, and uses `driveItem` delta queries so each run fetches
-only changes since the last delta token. The version token is the item's `eTag`. Source permissions are not carried
-into the graph; access is governed by Pneuma's own subjects and RBAC. Teams channel files live in SharePoint document libraries and come with no
-extra work; OneDrive is the same API against a user's drive. The connectivity test reports each layer: token
-acquisition, Graph reachability, site resolution, and drive read.
-
-**Tests.** A loopback stub of the Graph endpoints (token, sites, drives, delta with `@odata.nextLink` and
-`@odata.deltaLink`). Positive: first run, incremental delta, rename, delete. Negative: expired secret, throttling
-with `Retry-After`, a site the app cannot read, and a delta token the server has expired (fall back to a full
-enumeration).
+Moved to `NEW_CRAWLERS_PLAN.md`, item C1.
 
 ### E2. Reproducible classification
 
@@ -205,20 +195,6 @@ classified under an older version for re-classification.
 **Tests.** A draft cannot be pinned. Approval without permission is denied and audited. Classification tags carry the
 version, and the diff reports added, removed, and changed types.
 
-### E8. OIDC single sign-on
-
-**Why.** The scan's operability score (2.5) cites no SSO/SAML/OIDC/SCIM. Enterprise IT expects Entra ID or Keycloak.
-
-**Design.** Per-tenant OIDC identity providers (issuer, client id, write-only client secret, scopes, and a claim to
-role mapping). The dashboards' login page offers "Sign in with …" for the tenant. The server runs the authorization
-code flow with PKCE, validates the ID token against the issuer's JWKS, and matches or just-in-time provisions the user
-by email. It then issues the same opaque session token dashboards use today, so everything downstream of
-authentication is unchanged. Group claims map to user roles. SAML and SCIM are follow-ups.
-
-**Tests.** A loopback stub IdP (discovery, JWKS, token endpoint). Positive: a valid login, just-in-time provisioning,
-and a group-to-role mapping. Negative: wrong audience, expired token, bad signature, a replayed `state`, and an email
-outside the tenant's allowed domains.
-
 ### E9. Entity resolution beyond exact canonical match (RI-S, ING-P15)
 
 **Why.** Resolution is an exact `(nodeType, canonicalName)` match today, so "IBM", "I.B.M.", and "International
@@ -254,10 +230,7 @@ graph merge; see `archive/ENTITY_RESOLUTION.md` (plan and decisions) and `docs/E
 
 ### E10. SQL database crawler (ING-A19)
 
-**Design.** A `Sql` crawl plan type: a connection string (write-only), a query, a key column, a version column (for
-example `updated_at`), and a row-to-document template. Each row becomes a document through the existing pipeline.
-The type supports PostgreSQL, MySQL, SQL Server, and SQLite through the drivers Pneuma already carries. E17 is the
-richer, graph-native alternative.
+Moved to `NEW_CRAWLERS_PLAN.md`, item C2.
 
 ### E11. Helm chart and Kubernetes packaging
 
@@ -275,9 +248,7 @@ database lease (`leases` table) guards schema migrations and the audit chain sea
 
 ### E12. Confluence, Jira, and ServiceNow crawlers (ING-A15)
 
-**Design.** Crawl plan types on the same framework as E1, using each product's REST API with an API token (write-only).
-Incremental sync uses the last-modified query each API supports. Page and issue hierarchy becomes `HAS_PART` edges,
-and authors become `CREATED_BY`.
+Moved to `NEW_CRAWLERS_PLAN.md`, item C3.
 
 ### E13. Tamper-evident provenance
 
@@ -311,18 +282,15 @@ that keep ingestion from re-asserting deleted facts.
 
 ### E17. Declarative structured-to-graph mapping
 
-**Design.** An R2RML-style mapping from table columns to node types, properties, and edges. For example, rows of
-`employees` become `Person` nodes, and `dept_id` becomes `AFFILIATED_WITH` to an `Organization`. The mapping runs from
-a SQL crawl plan (E10) without an LLM, so structured data enters the graph deterministically and shares entity
-resolution (E9) with extracted entities.
+Moved to `NEW_CRAWLERS_PLAN.md`, item C2 (merged into E10).
 
 ## Sequencing
 
 1. **Governance quick wins:** E7, then E2 (which keys on the ontology version), E4, E3, and E6. These are mostly local
    changes, and they answer the scan's main technical criticism.
-2. **Enterprise access:** E8, then E1, and E11 alongside them.
+2. **Enterprise access:** E1 and E11 (E8 removed for now).
 3. **Graph quality:** E5 (after E6 provides taxonomy import) and E9.
-4. **Structured data and more sources:** E10, E17, and E12.
+4. **Structured data and more sources:** E10 (with E17 merged in) and E12, now in `NEW_CRAWLERS_PLAN.md`.
 5. **Differentiators as demand appears:** E15, E16, and E13.
 
 ## Checklist
@@ -331,19 +299,18 @@ Tick an item when its server, dashboard, SDK, MCP, Postman, documentation, and t
 
 | Done | ID | Item |
 |:---:|---|---|
-| ☐ | E1 | SharePoint Online / M365 crawler |
+| → | E1 | SharePoint Online / M365 crawler (moved to NEW_CRAWLERS_PLAN.md) |
 | ☑ | E2 | Reproducible classification |
 | ☑ | E3 | LLM-assisted ontology authoring |
 | ☑ | E4 | Ontology constraint rules |
 | ☑ | E5 | Deterministic taxonomy tagging |
 | ☑ | E6 | Standard graph export and taxonomy import |
 | ☑ | E7 | Ontology versioning and approval |
-| ☐ | E8 | OIDC single sign-on |
 | ☑ | E9 | Entity resolution |
-| ☐ | E10 | SQL database crawler |
+| → | E10 | SQL database crawler (moved to NEW_CRAWLERS_PLAN.md) |
 | ☑ | E11 | Helm chart and Kubernetes packaging |
-| ☐ | E12 | Confluence, Jira, and ServiceNow crawlers |
+| → | E12 | Confluence, Jira, and ServiceNow crawlers (moved to NEW_CRAWLERS_PLAN.md) |
 | ☑ | E13 | Tamper-evident provenance |
 | ☑ | E15 | Temporal facts |
 | ☑ | E16 | Interactive graph explorer |
-| ☐ | E17 | Declarative structured-to-graph mapping |
+| → | E17 | Declarative structured-to-graph mapping (merged into E10, moved) |
