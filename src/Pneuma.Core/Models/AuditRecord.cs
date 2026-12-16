@@ -79,6 +79,18 @@ namespace Pneuma.Core.Models
         /// <summary>UTC creation timestamp.</summary>
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 
+        /// <summary>Position in the tamper-evident audit chain, assigned when the record is sealed (null until then).</summary>
+        public long? Sequence { get; set; } = null;
+
+        /// <summary>SHA-256 (lowercase hex) of the previous sealed record; 64 zeros for the first record in the chain.</summary>
+        public string? PreviousHash { get; set; } = null;
+
+        /// <summary>SHA-256 (lowercase hex) of this record's canonical form, including <see cref="PreviousHash"/>.</summary>
+        public string? Hash { get; set; } = null;
+
+        /// <summary>When the record was sealed into the chain (null until then).</summary>
+        public DateTime? SealedUtc { get; set; } = null;
+
         #endregion
 
         #region Private-Members

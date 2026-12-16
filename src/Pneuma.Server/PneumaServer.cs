@@ -6,6 +6,8 @@ namespace Pneuma.Server
     using Pneuma.Core.Crawling;
     using Pneuma.Core.Crawling.Crawlers;
     using Pneuma.Core.Database;
+    using Pneuma.Core.Graph;
+    using Pneuma.Core.Graph.Curation;
     using Pneuma.Core.Ingestion.Deletion;
     using Pneuma.Core.Ingestion.Pipeline;
     using Pneuma.Core.Ingestion.Prompts;
@@ -16,6 +18,7 @@ namespace Pneuma.Server
     using Pneuma.Core.Integrations.Interfaces;
     using Pneuma.Core.Observability;
     using Pneuma.Core.Ontologies;
+    using Pneuma.Core.Provenance;
     using Pneuma.Core.Storage;
     using Pneuma.Core.Wizard;
     using Pneuma.Server.Mcp;
@@ -63,6 +66,10 @@ namespace Pneuma.Server
         private readonly CrawlContentSource _CrawlContent;
         private readonly CrawlHttpClient _CrawlHttp;
         private readonly LinkRefreshService _LinkRefresh;
+        private readonly AuditChainSealer _AuditSealer;
+        private readonly GraphCurationService _GraphCuration;
+        private readonly GraphExplorerService _GraphExplorer;
+        private volatile bool _StartupComplete = false;
         private readonly string _Header = "[PneumaServer] ";
 
         #endregion
@@ -155,6 +162,9 @@ namespace Pneuma.Server
             _CrawlScheduler = new CrawlSchedulerService(_Database, _CrawlPlans, _CrawlSync, _Settings.Crawling, _Logging);
             _CrawlContent = new CrawlContentSource(_Database, _CrawlPlans, _Crawlers);
             _LinkRefresh = new LinkRefreshService(_Database, _CrawlHttp, _Settings.LinkRefresh, _Logging);
+            _AuditSealer = new AuditChainSealer(_Database, _Settings.Audit, _Logging);
+            _GraphCuration = new GraphCurationService(_Database, _GraphFactory);
+            _GraphExplorer = new GraphExplorerService(_Database, _GraphFactory, _Settings.Graph);
 
             WebserverSettings webserverSettings = new WebserverSettings(
                 _Settings.Rest.Hostname,
@@ -186,6 +196,18 @@ namespace Pneuma.Server
         /// <summary>Scheduled link refresh (passes and "refresh now").</summary>
         public LinkRefreshService LinkRefresh { get { return _LinkRefresh; } }
 
+        /// <summary>The audit hash chain sealer.</summary>
+        public AuditChainSealer AuditSealer { get { return _AuditSealer; } }
+
+        /// <summary>
+        /// True once startup (provisioning, background workers) has finished; the readiness probe answers 503 until then.
+        /// </summary>
+        public bool StartupComplete
+        {
+            get { return _StartupComplete; }
+            set { _StartupComplete = value; }
+        }
+
         /// <summary>The crawl scheduler (start, stop, and scheduler passes).</summary>
         public CrawlSchedulerService CrawlScheduler { get { return _CrawlScheduler; } }
 
@@ -207,6 +229,8 @@ namespace Pneuma.Server
             _CrawlScheduler.Start(_Lifetime.Token);
             // Scheduled link refresh: conditional checks of due URL links, re-ingesting only what changed.
             _LinkRefresh.Start(_Lifetime.Token);
+            // Audit chain sealer: the instance holding the lease seals new audit records into the hash chain.
+            _AuditSealer.Start(_Lifetime.Token);
             _Logging.Info(_Header + "listening on " + _Settings.Rest.Hostname + ":" + _Settings.Rest.Port);
         }
 
@@ -215,6 +239,7 @@ namespace Pneuma.Server
         {
             _Lifetime.Cancel();
             _CrawlScheduler.Dispose();
+            _AuditSealer.Dispose();
             _CrawlHttp.Dispose();
             _Server.Stop();
             _ModelRunnerGate.Dispose();
@@ -236,7 +261,7 @@ namespace Pneuma.Server
 
         private void ConfigureRoutes()
         {
-            new HealthRoutes("0.1.0").Register(_Server);
+            new HealthRoutes("0.2.0", _Database, () => _StartupComplete).Register(_Server);
             new AuthRoutes(_Database, _Authentication).Register(_Server);
             new TenantRoutes(_Database, _Authorization, _Authentication.Cipher, _Provisioning).Register(_Server);
             new UserRoutes(_Database, _Authorization).Register(_Server);
@@ -269,6 +294,10 @@ namespace Pneuma.Server
             new ModelRunnerRoutes(_Database, _Authorization, _ModelHealth, modelValidation, _Authentication.Cipher).Register(_Server);
             new PromptRoutes(_Database, _Authorization).Register(_Server);
             new GraphRoutes(_Database, _Authorization, _GraphFactory).Register(_Server);
+            new GraphEditRoutes(_Database, _Authorization, _GraphCuration, _GraphExplorer).Register(_Server);
+            SourceVerifier sourceVerifier = new SourceVerifier(_Database, _Blobs, _GraphFactory);
+            AuditChainVerifier auditChainVerifier = new AuditChainVerifier(_Database);
+            new ProvenanceRoutes(_Database, _Authorization, sourceVerifier, auditChainVerifier).Register(_Server);
             new SearchRoutes(_Database, _Authorization, groundedQuery).Register(_Server);
             new QueryRoutes(_Authorization, groundedQuery, _ModelRunnerGate, _Logging).Register(_Server);
             CommunityService communityService = new CommunityService(_Database, _GraphFactory, groundedQuery, _Settings.Retrieval, _Logging);
@@ -291,7 +320,7 @@ namespace Pneuma.Server
             // The eval worker processes queued runs; its EvalService is gate-aware so background eval yields to
             // interactive query/chat traffic. Started from Start() with the server's lifetime token.
             _EvalWorker = new EvalWorkerService(_Database, new EvalService(_Database, groundedQuery, _Logging, _ModelRunnerGate), _Logging);
-            new McpRoutes(_Database, _Authorization, _Search, _Collections, _Settings.Retrieval.DefaultCollectionId, _GraphFactory, groundedQuery, _ModelRunnerGate, _Logging, _Settings, _ModelHealth, _Concurrency, _Blobs, new McpCrawlTools(_Database, _Crawlers, _CrawlPlans, _CrawlSync, _CrawlScheduler), _LinkRefresh, new McpOntologyTools(_Database, classificationCache, _Settings.Ontology), new McpWizardTools(subjectWizard, subjectWizardCommit, _Authorization)).Register(_Server);
+            new McpRoutes(_Database, _Authorization, _Search, _Collections, _Settings.Retrieval.DefaultCollectionId, _GraphFactory, groundedQuery, _ModelRunnerGate, _Logging, _Settings, _ModelHealth, _Concurrency, _Blobs, new McpCrawlTools(_Database, _Crawlers, _CrawlPlans, _CrawlSync, _CrawlScheduler), _LinkRefresh, new McpOntologyTools(_Database, classificationCache, _Settings.Ontology), new McpWizardTools(subjectWizard, subjectWizardCommit, _Authorization), new McpCurationTools(_Database, _Authorization, _GraphCuration, _GraphExplorer, sourceVerifier, auditChainVerifier)).Register(_Server);
             PneumaToolExecutor toolExecutor = new PneumaToolExecutor(_Database, _Authorization, _Search, _Collections, _Settings.Retrieval.DefaultCollectionId, _GraphFactory, groundedQuery, _Concurrency);
             AgenticChatService agenticChat = new AgenticChatService(_Database, groundedQuery, toolExecutor, _Authentication.Cipher, _Settings.Retrieval.ChatMaxToolIterations, _Logging, _Telemetry);
             new ChatRoutes(_Authorization, agenticChat, _ModelRunnerGate, _Logging).Register(_Server);

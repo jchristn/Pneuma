@@ -7,7 +7,9 @@ namespace Pneuma.Core.Database
     using System.Threading.Tasks;
     using Pneuma.Core.Database.Interfaces;
     using Pneuma.Core.Enums;
+    using Pneuma.Core.Helpers;
     using Pneuma.Core.Ingestion.Enums;
+    using Pneuma.Core.Observability;
 
     /// <summary>
     /// Abstract base class for provider-specific database drivers. Exposes domain-specific
@@ -143,6 +145,18 @@ namespace Pneuma.Core.Database
         /// <summary>Classification cache index methods.</summary>
         public IClassificationCacheMethods ClassificationCache { get; protected set; } = null!;
 
+        /// <summary>Graph curation edit methods.</summary>
+        public IGraphEditMethods GraphEdits { get; protected set; } = null!;
+
+        /// <summary>Graph suppression methods.</summary>
+        public IGraphSuppressionMethods GraphSuppressions { get; protected set; } = null!;
+
+        /// <summary>Named lease methods for singleton work across server instances.</summary>
+        public ILeaseMethods Leases { get; protected set; } = null!;
+
+        /// <summary>Name of the lease held while schema migrations are applied.</summary>
+        public const string MigrationLeaseName = "schema-migrations";
+
         #endregion
 
         #region Public-Methods
@@ -203,6 +217,69 @@ namespace Pneuma.Core.Database
         /// <param name="disposing">True when called from Dispose.</param>
         protected virtual void Dispose(bool disposing)
         {
+        }
+
+        /// <summary>
+        /// Run work (applying migrations) while holding the schema-migrations lease, so that several server instances
+        /// starting together apply migrations one at a time. Waits up to five minutes for another instance to finish.
+        /// </summary>
+        /// <param name="work">The work to run.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>A task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when work is null.</exception>
+        /// <exception cref="TimeoutException">Thrown when the lease is not acquired within five minutes.</exception>
+        protected async Task RunUnderMigrationLeaseAsync(Func<Task> work, CancellationToken token)
+        {
+            if (work == null) throw new ArgumentNullException(nameof(work));
+            string holder = InstanceIdentity.Id;
+            DateTime deadline = DateTime.UtcNow.AddMinutes(5);
+            while (true)
+            {
+                bool acquired = await Leases.TryAcquireAsync(MigrationLeaseName, holder, DateTime.UtcNow.AddMinutes(10), token).ConfigureAwait(false);
+                PneumaMetrics.RecordLeaseAcquisition(MigrationLeaseName, acquired ? "acquired" : "busy");
+                if (acquired) break;
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("Another server instance has held the schema-migrations lease for more than five minutes.");
+                await Task.Delay(1000, token).ConfigureAwait(false);
+            }
+
+            try
+            {
+                await work().ConfigureAwait(false);
+            }
+            finally
+            {
+                try
+                {
+                    await Leases.ReleaseAsync(MigrationLeaseName, holder, CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // The lease lapses on its own if it cannot be released.
+                }
+            }
+        }
+
+        /// <summary>
+        /// Load a query result into a table without the constraints the provider's schema implies. A result is read-only, and
+        /// a unique index whose column holds several NULLs (for example the audit chain sequence of unsealed records) would
+        /// otherwise fail the load.
+        /// </summary>
+        /// <param name="reader">The open reader.</param>
+        /// <returns>The loaded table.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when reader is null.</exception>
+        protected static DataTable LoadResultTable(IDataReader reader)
+        {
+            if (reader == null) throw new ArgumentNullException(nameof(reader));
+            DataTable table = new DataTable();
+            using (DataSet holder = new DataSet())
+            {
+                holder.EnforceConstraints = false;
+                holder.Tables.Add(table);
+                table.Load(reader);
+                holder.Tables.Remove(table);
+            }
+            table.Constraints.Clear();
+            return table;
         }
 
         #endregion

@@ -32,7 +32,7 @@ namespace Pneuma.Server.Mcp
             {
                 platform = "Pneuma",
                 description = "Generalized knowledge-graph hydration platform.",
-                tools = new[] { "pneuma_capabilities", "pneuma_enumerate_subjects", "pneuma_get_subject", "pneuma_create_subject", "pneuma_update_subject", "pneuma_draft_subject", "pneuma_create_subject_from_draft", "pneuma_enumerate_jobs", "pneuma_get_job", "pneuma_ingestion_summary", "pneuma_enumerate_links", "pneuma_get_link", "pneuma_set_link_refresh", "pneuma_submit_content", "pneuma_enumerate_crawl_plans", "pneuma_get_crawl_plan", "pneuma_create_crawl_plan", "pneuma_update_crawl_plan", "pneuma_test_crawl_plan", "pneuma_preview_crawl_plan", "pneuma_start_crawl_plan", "pneuma_stop_crawl_plan", "pneuma_enumerate_crawl_operations", "pneuma_get_crawl_operation", "pneuma_enumerate_ontologies", "pneuma_get_ontology_version", "pneuma_get_subject_ontology", "pneuma_enumerate_ontology_violations", "pneuma_start_ontology_operation", "pneuma_get_ontology_operation", "pneuma_search", "pneuma_get_node", "pneuma_get_neighbors", "pneuma_query", "pneuma_get_history_turn", "pneuma_enumerate_threads", "pneuma_get_thread", "pneuma_delete_thread", "pneuma_enumerate_feedback", "pneuma_analytics", "pneuma_enumerate_eval_runs", "pneuma_get_eval_run", "pneuma_enumerate_eval_facts", "pneuma_create_eval_fact", "pneuma_delete_eval_fact", "pneuma_start_eval_run", "pneuma_cancel_eval_run", "pneuma_delete_eval_run", "pneuma_distinct_labels", "pneuma_distinct_tags", "pneuma_enumerate_request_history", "pneuma_get_request_history", "pneuma_request_history_summary", "pneuma_get_settings", "pneuma_enumerate_model_runner_health", "pneuma_get_model_runner_health" },
+                tools = new[] { "pneuma_capabilities", "pneuma_enumerate_subjects", "pneuma_get_subject", "pneuma_create_subject", "pneuma_update_subject", "pneuma_draft_subject", "pneuma_create_subject_from_draft", "pneuma_enumerate_jobs", "pneuma_get_job", "pneuma_ingestion_summary", "pneuma_enumerate_links", "pneuma_get_link", "pneuma_set_link_refresh", "pneuma_submit_content", "pneuma_enumerate_crawl_plans", "pneuma_get_crawl_plan", "pneuma_create_crawl_plan", "pneuma_update_crawl_plan", "pneuma_test_crawl_plan", "pneuma_preview_crawl_plan", "pneuma_start_crawl_plan", "pneuma_stop_crawl_plan", "pneuma_enumerate_crawl_operations", "pneuma_get_crawl_operation", "pneuma_enumerate_ontologies", "pneuma_get_ontology_version", "pneuma_get_subject_ontology", "pneuma_enumerate_ontology_violations", "pneuma_start_ontology_operation", "pneuma_get_ontology_operation", "pneuma_search", "pneuma_get_node", "pneuma_get_neighbors", "pneuma_query", "pneuma_get_history_turn", "pneuma_enumerate_threads", "pneuma_get_thread", "pneuma_delete_thread", "pneuma_enumerate_feedback", "pneuma_analytics", "pneuma_enumerate_eval_runs", "pneuma_get_eval_run", "pneuma_enumerate_eval_facts", "pneuma_create_eval_fact", "pneuma_delete_eval_fact", "pneuma_start_eval_run", "pneuma_cancel_eval_run", "pneuma_delete_eval_run", "pneuma_distinct_labels", "pneuma_distinct_tags", "pneuma_enumerate_request_history", "pneuma_get_request_history", "pneuma_request_history_summary", "pneuma_get_settings", "pneuma_enumerate_model_runner_health", "pneuma_get_model_runner_health", "pneuma_graph_search_nodes", "pneuma_graph_subgraph", "pneuma_graph_path", "pneuma_graph_node_provenance", "pneuma_graph_create_node", "pneuma_graph_update_node", "pneuma_graph_delete_node", "pneuma_graph_create_edge", "pneuma_graph_update_edge", "pneuma_graph_delete_edge", "pneuma_graph_list_edits", "pneuma_graph_revert_edit", "pneuma_verify_sources", "pneuma_verify_audit_chain" },
                 enumeration = "Collections are paged. Call an pneuma_enumerate_* tool with skip=0; the first result's totalRecords is the exact count. Advance skip by the page size and repeat until endOfResults is true (equivalently recordsRemaining reaches 0). Enumeration objects are small summaries — fetch a full object individually with the matching pneuma_get_* tool."
             };
         }
@@ -470,11 +470,11 @@ namespace Pneuma.Server.Mcp
                 new
                 {
                     name = "pneuma_get_neighbors",
-                    description = "Fetch the adjacent nodes of a graph node by id, as a bounded set of small summaries (id, name, type). Use pneuma_get_node for a neighbor's full record.",
+                    description = "Fetch the adjacent nodes of a graph node by id, as a bounded set of small summaries (id, name, type). Use pneuma_get_node for a neighbor's full record. Pass asOf to keep only neighbors joined by a relationship valid at that date.",
                     inputSchema = new
                     {
                         type = "object",
-                        properties = new { id = new { type = "string", description = "Graph node id." } },
+                        properties = new { id = new { type = "string", description = "Graph node id." }, asOf = new { type = "string", description = "Optional date (YYYY, YYYY-MM, or YYYY-MM-DD): keep only relationships valid then. Undated relationships always count." } },
                         required = new[] { "id" }
                     }
                 },
@@ -781,6 +781,251 @@ namespace Pneuma.Server.Mcp
                         properties = new { id = new { type = "string", description = "Model endpoint id." } },
                         required = new[] { "id" }
                     }
+                },
+                new
+                {
+                    name = "pneuma_graph_search_nodes",
+                    description = "List a subject's graph nodes, optionally filtered by node type and a name search. System nodes (Source, Cell, Chunk, CommunitySummary) are hidden unless includeSystem is true. Paged.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            subjectId = new { type = "string", description = "Subject id (required)." },
+                            type = new { type = "string", description = "Optional node type." },
+                            q = new { type = "string", description = "Optional case-insensitive search of name and canonical name." },
+                            includeSystem = new { type = "boolean", description = "Include system nodes (default false)." },
+                            skip = new { type = "integer", description = "Records to skip." },
+                            maxResults = new { type = "integer", description = "Page size (default 25)." }
+                        },
+                        required = new[] { "subjectId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_subgraph",
+                    description = "Load the neighborhood around a node: nodes and edges within depth hops (1-3), bounded by maxNodes and maxEdges, kept to the node's subject. Edge tags carry validFrom/validTo when the source says when a relationship held; pass asOf to see the graph at a date.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            nodeId = new { type = "string", description = "Starting node id (required)." },
+                            depth = new { type = "integer", description = "Hops (1-3, default 1)." },
+                            maxNodes = new { type = "integer", description = "Node cap (default 50)." },
+                            maxEdges = new { type = "integer", description = "Edge cap (default 150)." },
+                            asOf = new { type = "string", description = "Optional date (YYYY, YYYY-MM, or YYYY-MM-DD): keep only relationships valid then. Undated relationships always count." }
+                        },
+                        required = new[] { "nodeId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_path",
+                    description = "Find the shortest path between two nodes of the same subject, ignoring edge direction.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            fromNodeId = new { type = "string", description = "Start node id (required)." },
+                            toNodeId = new { type = "string", description = "End node id (required)." },
+                            maxDepth = new { type = "integer", description = "Longest path to look for (1-6, default 4)." },
+                            asOf = new { type = "string", description = "Optional date (YYYY, YYYY-MM, or YYYY-MM-DD): keep only relationships valid then. Undated relationships always count." }
+                        },
+                        required = new[] { "fromNodeId", "toNodeId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_node_provenance",
+                    description = "Where a node came from: the sources (documents, URLs, ingestion jobs) that asserted it and a few passages that mention it. Use it to check a fact before changing it.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            nodeId = new { type = "string", description = "Node id (required)." }
+                        },
+                        required = new[] { "nodeId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_create_node",
+                    description = "Add a node to a subject's graph by hand. The node is marked curated, so re-ingestion and job deletion leave it alone. Only make changes the user asked for.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            subjectId = new { type = "string", description = "Subject id (required)." },
+                            nodeType = new { type = "string", description = "Node type (required); system types are refused." },
+                            name = new { type = "string", description = "Display name (required)." },
+                            canonicalName = new { type = "string", description = "Optional canonical name (defaults to the name)." },
+                            content = new { type = "string", description = "Optional description." },
+                            labels = new { type = "array", items = new { type = "string" }, description = "Optional labels." },
+                            tags = new { type = "object", description = "Optional string tags; Pneuma-managed keys are refused." },
+                            reason = new { type = "string", description = "Why, for the edit history." }
+                        },
+                        required = new[] { "subjectId", "nodeType", "name" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_update_node",
+                    description = "Change a node; omitted fields keep their value. The node becomes curated. Only make changes the user asked for.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            nodeId = new { type = "string", description = "Node id (required)." },
+                            nodeType = new { type = "string", description = "New node type." },
+                            name = new { type = "string", description = "New name." },
+                            canonicalName = new { type = "string", description = "New canonical name." },
+                            content = new { type = "string", description = "New description." },
+                            labels = new { type = "array", items = new { type = "string" }, description = "Replacement labels." },
+                            tags = new { type = "object", description = "Replacement user tags." },
+                            reason = new { type = "string", description = "Why, for the edit history." }
+                        },
+                        required = new[] { "nodeId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_delete_node",
+                    description = "Delete a node and its edges. With suppress (default true) ingestion will not re-create the same node later. Reversible with pneuma_graph_revert_edit. Only delete what the user asked for.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            nodeId = new { type = "string", description = "Node id (required)." },
+                            suppress = new { type = "boolean", description = "Keep ingestion from re-creating it (default true)." },
+                            reason = new { type = "string", description = "Why, for the edit history." }
+                        },
+                        required = new[] { "nodeId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_create_edge",
+                    description = "Add a relationship between two nodes of the same subject. The edge is curated, so re-ingestion keeps its confidence. Only make changes the user asked for.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            fromNodeId = new { type = "string", description = "Source node id (required)." },
+                            toNodeId = new { type = "string", description = "Target node id (required)." },
+                            edgeType = new { type = "string", description = "Relationship type (required); structural types are refused." },
+                            confidence = new { type = "number", description = "Optional confidence 0-1." },
+                            validFrom = new { type = "string", description = "Optional date the relationship began (YYYY, YYYY-MM, or YYYY-MM-DD)." },
+                            validTo = new { type = "string", description = "Optional date the relationship ended (inclusive, same format)." },
+                            tags = new { type = "object", description = "Optional string tags." },
+                            reason = new { type = "string", description = "Why, for the edit history." }
+                        },
+                        required = new[] { "fromNodeId", "toNodeId", "edgeType" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_update_edge",
+                    description = "Change a relationship's type, confidence, valid period, or tags; omitted fields keep their value. Only make changes the user asked for.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            edgeId = new { type = "string", description = "Edge id (required)." },
+                            edgeType = new { type = "string", description = "New relationship type." },
+                            confidence = new { type = "number", description = "New confidence 0-1." },
+                            validFrom = new { type = "string", description = "New start date (YYYY, YYYY-MM, or YYYY-MM-DD); an empty string clears it." },
+                            validTo = new { type = "string", description = "New end date (inclusive, same format); an empty string clears it." },
+                            tags = new { type = "object", description = "Replacement user tags." },
+                            reason = new { type = "string", description = "Why, for the edit history." }
+                        },
+                        required = new[] { "edgeId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_delete_edge",
+                    description = "Delete a relationship. With suppress (default true) ingestion will not re-assert it. Reversible with pneuma_graph_revert_edit. Only delete what the user asked for.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            edgeId = new { type = "string", description = "Edge id (required)." },
+                            suppress = new { type = "boolean", description = "Keep ingestion from re-asserting it (default true)." },
+                            reason = new { type = "string", description = "Why, for the edit history." }
+                        },
+                        required = new[] { "edgeId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_list_edits",
+                    description = "List a subject's graph edits, newest first, each with the before and after state. Paged.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            subjectId = new { type = "string", description = "Subject id (required)." },
+                            entityId = new { type = "string", description = "Only edits of this node or edge." },
+                            skip = new { type = "integer", description = "Records to skip." },
+                            maxResults = new { type = "integer", description = "Page size (default 25)." }
+                        },
+                        required = new[] { "subjectId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_graph_revert_edit",
+                    description = "Revert a graph edit, restoring the element's previous state. Only the latest edit of an element can be reverted.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            editId = new { type = "string", description = "Edit id (required)." },
+                            reason = new { type = "string", description = "Why, for the edit history." }
+                        },
+                        required = new[] { "editId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_verify_sources",
+                    description = "Re-hash a page of a subject's ingested source documents and compare each with the SHA-256 recorded at ingestion (match, mismatch, missingBlob, missingNode, notRecorded).",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            subjectId = new { type = "string", description = "Subject id (required)." },
+                            skip = new { type = "integer", description = "Jobs to skip." },
+                            maxResults = new { type = "integer", description = "Jobs to check (default 50, at most 500)." }
+                        },
+                        required = new[] { "subjectId" }
+                    }
+                },
+                new
+                {
+                    name = "pneuma_verify_audit_chain",
+                    description = "Walk the audit hash chain and report whether it is intact and, if not, the first broken record. System administrators only.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            fromSequence = new { type = "integer", description = "First sequence to check (default: the start)." },
+                            maxRecords = new { type = "integer", description = "Records to check (default 10000)." }
+                        }
+                    }
                 }
             };
         }
@@ -847,8 +1092,12 @@ namespace Pneuma.Server.Mcp
                 ObjectSchema(new Dictionary<string, object> { ["id"] = StringProp("Graph node id.") }, new[] { "id" })));
 
             tools.Add(ToolDefinition.Function("pneuma_get_neighbors",
-                "Fetch the adjacent nodes of a graph node by id, as a bounded set of summaries (id, name, type). Use pneuma_get_node for a neighbor's full record.",
-                ObjectSchema(new Dictionary<string, object> { ["id"] = StringProp("Graph node id.") }, new[] { "id" })));
+                "Fetch the adjacent nodes of a graph node by id, as a bounded set of summaries (id, name, type). Use pneuma_get_node for a neighbor's full record. Pass asOf to keep only neighbors joined by a relationship valid at that date.",
+                ObjectSchema(new Dictionary<string, object>
+                {
+                    ["id"] = StringProp("Graph node id."),
+                    ["asOf"] = StringProp("Optional date (YYYY, YYYY-MM, or YYYY-MM-DD): keep only neighbors joined by a relationship valid then.")
+                }, new[] { "id" })));
 
             tools.Add(ToolDefinition.Function("pneuma_enumerate_subjects",
                 "Enumerate subjects as small summaries, paged. Start with skip=0; the first result's totalRecords is the exact total. Advance skip by maxResults until endOfResults is true. Use pneuma_get_subject for a full subject.",

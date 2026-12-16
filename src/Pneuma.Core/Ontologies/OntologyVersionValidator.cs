@@ -137,6 +137,10 @@ namespace Pneuma.Core.Ontologies
                     else if (hasNode) RequireNode(problems, where, "node type", rule.NodeType, nodeKeys);
                     else RequireEdge(problems, where, rule.EdgeType, edgeKeys);
                     break;
+                case OntologyRuleTypeEnum.OneAtATime:
+                    RequireEdge(problems, where, rule.EdgeType, edgeKeys);
+                    if (!String.IsNullOrWhiteSpace(rule.NodeType)) RequireNode(problems, where, "node type", rule.NodeType, nodeKeys);
+                    break;
                 default:
                     problems.Add(where + ": unknown rule type.");
                     break;

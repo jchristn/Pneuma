@@ -16,6 +16,7 @@ namespace Pneuma.Server.Mcp
     using Pneuma.Core.Responses;
     using Pneuma.Core.Security;
     using Pneuma.Core.Serialization;
+    using Pneuma.Server.Routes;
     using Pneuma.Server.Services;
     using Pneuma.Core.Ingestion.Pipeline;
     using Pneuma.Core.Ingestion.Deletion;
@@ -181,8 +182,16 @@ namespace Pneuma.Server.Mcp
                 await McpJsonRpc.SendErrorAsync(ctx, id, -32602, "Invalid params: 'id' is required.").ConfigureAwait(false);
                 return null;
             }
+            TemporalPeriod? asOf = null;
+            string asOfRaw = McpJsonRpc.GetTextArgument(arguments, "asOf");
+            if (!String.IsNullOrWhiteSpace(asOfRaw) && !TemporalPeriod.TryParsePoint(asOfRaw, out asOf))
+            {
+                await McpJsonRpc.SendErrorAsync(ctx, id, -32602, "Invalid params: " + RouteHelper.AsOfError).ConfigureAwait(false);
+                return null;
+            }
 
-            List<GraphNode> neighbors = await (await _GraphFactory.ForTenantAsync(tenantId, token).ConfigureAwait(false)).GetNeighborsAsync(nodeId, token).ConfigureAwait(false);
+            IGraphRepository graph = await _GraphFactory.ForTenantAsync(tenantId, token).ConfigureAwait(false);
+            List<GraphNode> neighbors = await GraphExplorerService.ReadNeighborsAsync(graph, nodeId, asOf, token).ConfigureAwait(false);
             List<object> summaries = new List<object>();
             foreach (GraphNode neighbor in neighbors)
             {

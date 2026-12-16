@@ -48,7 +48,10 @@ namespace Test.Shared
                     OntologySuite.Build(),
                     OntologyPipelineSuite.Build(),
                     OntologyApiSuite.Build(),
-                    SubjectWizardSuite.Build()
+                    SubjectWizardSuite.Build(),
+                    ProvenanceSuite.Build(),
+                    GraphCurationSuite.Build(),
+                    TemporalFactsSuite.Build()
                 };
                 if (!System.String.IsNullOrWhiteSpace(System.Environment.GetEnvironmentVariable("PNEUMA_TEST_XAI_SIMULATION"))) suites.Add(PolyPromptSimulationSuite.Build());
                 return suites;

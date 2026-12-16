@@ -70,5 +70,17 @@ namespace Pneuma.Sdk.Models
 
         /// <summary>UTC creation timestamp.</summary>
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+
+        /// <summary>Position in the tamper-evident hash chain, or null while the record is unsealed.</summary>
+        public long? Sequence { get; set; } = null;
+
+        /// <summary>Hash of the preceding record in the chain, or null while unsealed.</summary>
+        public string? PreviousHash { get; set; } = null;
+
+        /// <summary>Hash of this record (covering its contents and the previous hash), or null while unsealed.</summary>
+        public string? Hash { get; set; } = null;
+
+        /// <summary>UTC timestamp when the record was sealed into the chain, or null while unsealed.</summary>
+        public DateTime? SealedUtc { get; set; } = null;
     }
 }

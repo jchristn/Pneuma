@@ -1,11 +1,14 @@
 import { useTranslation } from 'react-i18next';
-import { RULE_TYPES, RULE_ACTIONS, NODE_FIELDS, RULE_FIELDS, newRule } from './ontologyUtils';
+import { RULE_TYPES, RULE_ACTIONS, NODE_FIELDS, RULE_FIELDS, newRule, isRuleFieldRequired, ruleUsesAction } from './ontologyUtils';
 import PickableTable from '../columns/PickableTable';
 
 // A type-name input backed by a datalist of the version's declared types, so any name can still be typed.
-function TypeInput({ value, onChange, listId, disabled, label }) {
+// A required one is marked with * and flagged while blank.
+function TypeInput({ value, onChange, listId, disabled, label, required = false }) {
+  const missing = required && !String(value || '').trim();
   return (
-    <input value={value || ''} list={listId} disabled={disabled} aria-label={label} placeholder={label}
+    <input value={value || ''} list={listId} disabled={disabled} aria-label={label} placeholder={required ? `${label} *` : label}
+      required={required} aria-invalid={missing || undefined} className={missing ? 'onto-input-missing' : undefined}
       onChange={(e) => onChange(e.target.value || null)} />
   );
 }
@@ -25,7 +28,7 @@ function RuleListEditor({ rules, onChange, readOnly, nodeTypes, edgeTypes }) {
           onChange={(v) => update(index, { [name]: v })} />;
       case 'edgeType':
         return <TypeInput value={rule.edgeType} listId="onto-edge-types" disabled={readOnly} label={t('ontology.rule.edgeType')}
-          onChange={(v) => update(index, { edgeType: v })} />;
+          required={!readOnly && isRuleFieldRequired(rule.ruleType, 'edgeType')} onChange={(v) => update(index, { edgeType: v })} />;
       case 'field':
         return (
           <select value={rule.field || ''} disabled={readOnly} aria-label={t('ontology.rule.field')} onChange={(e) => update(index, { field: e.target.value || null })}>
@@ -48,7 +51,8 @@ function RuleListEditor({ rules, onChange, readOnly, nodeTypes, edgeTypes }) {
   };
 
   const changeType = (index, rule, ruleType) => {
-    const action = ruleType !== 'EdgeEndpoints' && rule.action === 'Reverse' ? 'Warn' : rule.action;
+    // Reverse is for endpoint rules only; a rule type without an action keeps the default so the rule stays valid.
+    const action = (ruleType !== 'EdgeEndpoints' && rule.action === 'Reverse') || !ruleUsesAction(ruleType) ? 'Warn' : rule.action;
     update(index, { ruleType, action });
   };
 
@@ -82,11 +86,15 @@ function RuleListEditor({ rules, onChange, readOnly, nodeTypes, edgeTypes }) {
                   </td>
                   {[0, 1, 2].map((slot) => <td key={slot}>{fields[slot] ? fieldCell(rule, index, fields[slot]) : null}</td>)}
                   <td>
-                    <select value={rule.action} disabled={readOnly} aria-label={t('ontology.rule.action')} title={t(`ontology.ruleActionTip.${rule.action}`)}
-                      onChange={(e) => update(index, { action: e.target.value })}>
-                      {RULE_ACTIONS.filter((a) => a !== 'Reverse' || rule.ruleType === 'EdgeEndpoints')
-                        .map((a) => <option key={a} value={a}>{t(`ontology.ruleAction.${a}`)}</option>)}
-                    </select>
+                    {ruleUsesAction(rule.ruleType) ? (
+                      <select value={rule.action} disabled={readOnly} aria-label={t('ontology.rule.action')} title={t(`ontology.ruleActionTip.${rule.action}`)}
+                        onChange={(e) => update(index, { action: e.target.value })}>
+                        {RULE_ACTIONS.filter((a) => a !== 'Reverse' || rule.ruleType === 'EdgeEndpoints')
+                          .map((a) => <option key={a} value={a}>{t(`ontology.ruleAction.${a}`)}</option>)}
+                      </select>
+                    ) : (
+                      <span className="field-hint" title={t('ontology.rule.noActionTip')}>{t('ontology.rule.noAction')}</span>
+                    )}
                   </td>
                   <td>
                     <input value={rule.description || ''} disabled={readOnly} aria-label={t('ontology.typeDescription')}

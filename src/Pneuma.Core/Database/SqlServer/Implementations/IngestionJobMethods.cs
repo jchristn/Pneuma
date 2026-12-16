@@ -159,6 +159,7 @@ namespace Pneuma.Core.Database.SqlServer.Implementations
                 ", error = " + Sanitizer.Str(job.Error) +
                 ", documenttype = " + Sanitizer.Str(job.DocumentType) +
                 ", blobkey = " + Sanitizer.Str(job.BlobKey) +
+                ", sourcesha256 = " + Sanitizer.Str(job.SourceSha256) +
                 ", embeddingendpointid = " + Sanitizer.Str(job.EmbeddingEndpointId) +
                 ", completionendpointid = " + Sanitizer.Str(job.CompletionEndpointId) +
                 ", graphnodeids = " + Sanitizer.Str(JsonColumn.FromStrings(job.GraphNodeIds)) +
@@ -210,6 +211,7 @@ namespace Pneuma.Core.Database.SqlServer.Implementations
                 Error = RowReader.GetNullableString(row, "error"),
                 DocumentType = RowReader.GetNullableString(row, "documenttype"),
                 BlobKey = RowReader.GetNullableString(row, "blobkey"),
+                SourceSha256 = RowReader.GetNullableString(row, "sourcesha256"),
                 EmbeddingEndpointId = RowReader.GetNullableString(row, "embeddingendpointid"),
                 CompletionEndpointId = RowReader.GetNullableString(row, "completionendpointid"),
                 GraphNodeIds = RowReader.GetStringList(row, "graphnodeids"),

@@ -3,9 +3,11 @@ import { createPortal } from 'react-dom';
 
 /**
  * Accessible modal: locks body scroll, closes on ESC and backdrop click,
- * traps focus within the panel. Rendered via portal.
+ * traps focus within the panel. Rendered via portal. An optional `footer` is
+ * rendered below the scrolling body; `ariaLabel` names the dialog when the
+ * title is not a string.
  */
-function Modal({ isOpen, onClose, title, children, size = 'medium', headerAction = null }) {
+function Modal({ isOpen, onClose, title, children, size = 'medium', headerAction = null, footer = null, ariaLabel = '' }) {
   const panelRef = useRef(null);
   // Keep the latest onClose in a ref so the effect below depends only on `isOpen`. Depending on onClose too
   // re-runs the effect on every parent render (callers pass a fresh arrow each time), which re-focuses an
@@ -63,7 +65,7 @@ function Modal({ isOpen, onClose, title, children, size = 'medium', headerAction
         className={`modal-container modal-${size}`}
         role="dialog"
         aria-modal="true"
-        aria-label={typeof title === 'string' ? title : undefined}
+        aria-label={ariaLabel || (typeof title === 'string' ? title : undefined)}
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
@@ -76,6 +78,7 @@ function Modal({ isOpen, onClose, title, children, size = 'medium', headerAction
           </div>
         </div>
         <div className="modal-body">{children}</div>
+        {footer && <div className="modal-footer">{footer}</div>}
       </div>
     </div>,
     document.body

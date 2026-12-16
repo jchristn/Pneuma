@@ -4,8 +4,8 @@ An ontology tells Pneuma what a subject's knowledge graph may contain: the kinds
 of relationships between them (edge types), the rules those elements must follow, and a taxonomy of concepts that
 content is tagged with. Ontologies are governed: they are versioned, a version is approved before any subject uses it,
 and an approved version never changes. This document covers the concepts, where each setting lives and why, the
-permissions, and the operations. The REST contract is in [`REST_API.md`](REST_API.md#ontologies), the MCP tools in
-[`MCP_API.md`](MCP_API.md), and the metrics in [`TELEMETRY.md`](TELEMETRY.md).
+permissions, and the operations. The REST contract is in [`REST_API.md`](../REST_API.md#ontologies), the MCP tools in
+[`MCP_API.md`](../MCP_API.md), and the metrics in [`TELEMETRY.md`](../TELEMETRY.md).
 
 A subject that does not pin an ontology version behaves exactly as before: ingestion classifies content using the
 `ontology.definition` prompt.
@@ -121,10 +121,11 @@ Each rule has a type, the fields that type uses, an action, and an optional desc
 | Type | Fields | Checks |
 |---|---|---|
 | `EdgeEndpoints` | `edgeType`, `fromNodeType`, `toNodeType` | An edge of this type connects only these node types. Several rules for one edge type allow several pairs. |
-| `MaxOutgoing` | `nodeType`, `edgeType`, `maxCount` | A node of this type has at most this many outgoing edges of this type. |
+| `MaxOutgoing` | `nodeType`, `edgeType`, `maxCount` | A node of this type has at most this many outgoing edges of this type **at a time**: edges whose valid periods do not overlap (a succession of heads, say) do not count together. Undated edges overlap everything. |
 | `RequiredField` | `nodeType`, `field` (`Content`, `Rights`, `Authority`, `CanonicalName`) | A node of this type has this field. |
 | `NamePattern` | `nodeType`, `pattern` | A node of this type has a name matching this regular expression (checked with a timeout). |
 | `MinConfidence` | optional `nodeType` or `edgeType` | An element's model confidence is at least `minConfidence`. |
+| `OneAtATime` | `edgeType`, optional `nodeType` (the source node's type) | Not a check but a behavior: a node has one current relationship of this type, so a newer **dated** relationship closes the older one instead of sitting beside it (see [Temporal facts](../REST_API.md#temporal-facts)). The action does not apply. The classifier is told to give `validFrom`/`validTo` for these relationships. |
 
 | Action | Effect |
 |---|---|

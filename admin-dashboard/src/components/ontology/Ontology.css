@@ -18,3 +18,5 @@
 .onto-section > h3 { font-size: var(--font-size-md, 1rem); margin: 0 0 0.4rem; }
 .onto-error { white-space: pre-wrap; }
 @media (max-width: 480px) { .onto-edit-table input, .onto-edit-table select { min-width: 5rem; } }
+/* A required rule field left blank. */
+.onto-edit-table .onto-input-missing { border-color: var(--color-danger); }

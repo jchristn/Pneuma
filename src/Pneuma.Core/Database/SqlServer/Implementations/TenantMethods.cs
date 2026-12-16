@@ -114,6 +114,8 @@ namespace Pneuma.Core.Database.SqlServer.Implementations
                 "DELETE FROM evalruns WHERE tenantid = " + t + ";",
                 "DELETE FROM evalfacts WHERE tenantid = " + t + ";",
                 "DELETE FROM subjectquestions WHERE tenantid = " + t + ";",
+                "DELETE FROM graphedits WHERE tenantid = " + t + ";",
+                "DELETE FROM graphsuppressions WHERE tenantid = " + t + ";",
                 "DELETE FROM chattoolcalls WHERE tenantid = " + t + ";",
                 "DELETE FROM chatturnperfevents WHERE tenantid = " + t + ";",
                 "DELETE FROM chatfeedback WHERE tenantid = " + t + ";",

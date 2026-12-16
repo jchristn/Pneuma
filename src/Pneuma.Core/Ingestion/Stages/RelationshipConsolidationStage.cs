@@ -52,10 +52,15 @@ namespace Pneuma.Core.Ingestion.Stages
             MergeResult merge = context.Merge;
 
             IGraphRepository graph = await _Deps.GraphFactory.ForTenantAsync(job.TenantId, token).ConfigureAwait(false);
-            EdgeConsolidationResult result = await new SubgraphMerger(graph).ConsolidateEdgesAsync(context.Subgraph, merge.RefToId, merge.SourceNodeId, job.Id, token).ConfigureAwait(false);
+            GraphSuppressionSet suppressions = context.Suppressions ?? await GraphSuppressionSet.LoadAsync(_Deps.Db, job.TenantId, job.SubjectId, token).ConfigureAwait(false);
+            SubgraphMerger merger = new SubgraphMerger(graph) { Suppressions = suppressions, Rules = context.Classification?.Version?.Rules };
+            EdgeConsolidationResult result = await merger.ConsolidateEdgesAsync(context.Subgraph, merge.RefToId, merge.SourceNodeId, job.Id, token).ConfigureAwait(false);
 
+            PneumaMetrics.RecordGraphSuppressedCandidates("Edge", result.SuppressedCount);
+            PneumaMetrics.RecordGraphSuperseded(result.SupersededCount);
             int taxonomyLinks = await LinkTaxonomyAsync(context, graph, token).ConfigureAwait(false);
             context.Message = "Relationship consolidation complete — created " + result.CreatedCount + " new relationship(s), consolidated " + result.ConsolidatedCount + " re-asserted one(s)" +
+                (result.SupersededCount > 0 ? ", closed " + result.SupersededCount + " replaced one(s)" : String.Empty) +
                 (taxonomyLinks > 0 ? ", linked " + taxonomyLinks + " cell(s) to taxonomy concepts." : ".");
         }
 

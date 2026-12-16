@@ -15,5 +15,8 @@ namespace Pneuma.Core.Ingestion.Graph
 
         /// <summary>Map from a candidate node's <c>Ref</c> to its resolved graph node id.</summary>
         public Dictionary<string, string> RefToId { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        /// <summary>Candidates skipped because a curator suppressed them.</summary>
+        public int SuppressedCount { get; set; } = 0;
     }
 }

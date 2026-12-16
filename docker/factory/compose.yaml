@@ -250,10 +250,10 @@ services:
       - ./logs/pneuma:/app/logs
       - ./blobs:/app/blobs
     healthcheck:
-      test: ['CMD-SHELL', 'curl -fsS http://localhost:8080/v1.0/api/health || exit 1']
+      test: ['CMD-SHELL', 'curl -fsS http://127.0.0.1:8080/v1.0/api/health/ready || exit 1']
       interval: 5s
       timeout: 2s
-      retries: 2
+      retries: 6
       start_period: 40s
 
   # ------------------------------------------------------------------

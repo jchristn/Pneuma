@@ -25,7 +25,7 @@ namespace Pneuma.Core.Database.Sqlite.Implementations
             record.CreatedUtc = DateTime.UtcNow;
 
             string sql =
-                "INSERT INTO audit (id, eventtype, tenantid, userid, credentialid, sessionid, resourceid, principaltype, authscheme, requestid, httpmethod, urlpath, sourceip, authenticationresult, authorizationresult, requiredresourcetype, requiredoperation, denialreason, bypassreason, statuscode, createdutc) VALUES (" +
+                "INSERT INTO audit (id, eventtype, tenantid, userid, credentialid, sessionid, resourceid, principaltype, authscheme, requestid, httpmethod, urlpath, sourceip, authenticationresult, authorizationresult, requiredresourcetype, requiredoperation, denialreason, bypassreason, statuscode, createdutc, sequence, previoushash, hash, sealedutc) VALUES (" +
                 Sanitizer.Str(record.Id) + ", " + Sanitizer.Str(record.EventType.ToString()) + ", " +
                 Sanitizer.Str(record.TenantId) + ", " + Sanitizer.Str(record.UserId) + ", " +
                 Sanitizer.Str(record.CredentialId) + ", " + Sanitizer.Str(record.SessionId) + ", " +
@@ -36,7 +36,11 @@ namespace Pneuma.Core.Database.Sqlite.Implementations
                 Sanitizer.Str(NullableEnum(record.AuthorizationResult)) + ", " + Sanitizer.Str(NullableEnum(record.RequiredResourceType)) + ", " +
                 Sanitizer.Str(NullableEnum(record.RequiredOperation)) + ", " + Sanitizer.Str(record.DenialReason) + ", " +
                 Sanitizer.Str(record.BypassReason) + ", " + NullableInt(record.StatusCode) + ", " +
-                Sanitizer.Ts(record.CreatedUtc) + ");";
+                Sanitizer.Ts(record.CreatedUtc) + ", NULL, NULL, NULL, NULL);";
+            record.Sequence = null;
+            record.PreviousHash = null;
+            record.Hash = null;
+            record.SealedUtc = null;
             await Query(sql, token).ConfigureAwait(false);
             return record;
         }
@@ -79,6 +83,56 @@ namespace Pneuma.Core.Database.Sqlite.Implementations
             return affected;
         }
 
+        /// <inheritdoc />
+        public async Task<List<AuditRecord>> EnumerateUnsealedAsync(int maxResults, CancellationToken token = default)
+        {
+            DataTable table = await Query("SELECT * FROM audit WHERE sequence IS NULL ORDER BY createdutc, id LIMIT " + Math.Max(1, maxResults).ToString(CultureInfo.InvariantCulture) + ";", token).ConfigureAwait(false);
+            List<AuditRecord> result = new List<AuditRecord>();
+            foreach (DataRow row in table.Rows) result.Add(Map(row));
+            return result;
+        }
+
+        /// <inheritdoc />
+        public async Task<long> CountUnsealedAsync(CancellationToken token = default)
+        {
+            DataTable table = await Query("SELECT COUNT(*) AS cnt FROM audit WHERE sequence IS NULL;", token).ConfigureAwait(false);
+            if (table.Rows.Count == 0) return 0;
+            return RowReader.GetLong(table.Rows[0], "cnt");
+        }
+
+        /// <inheritdoc />
+        public async Task<AuditRecord?> ReadLastSealedAsync(CancellationToken token = default)
+        {
+            DataTable table = await Query("SELECT * FROM audit WHERE sequence IS NOT NULL ORDER BY sequence DESC LIMIT 1;", token).ConfigureAwait(false);
+            if (table.Rows.Count == 0) return null;
+            return Map(table.Rows[0]);
+        }
+
+        /// <inheritdoc />
+        public async Task<bool> SealAsync(AuditRecord record, CancellationToken token = default)
+        {
+            if (record == null) throw new ArgumentNullException(nameof(record));
+            if (!record.Sequence.HasValue) throw new ArgumentException("A sealed record needs a sequence.", nameof(record));
+            string where = " WHERE id = " + Sanitizer.Str(record.Id) + " AND sequence IS NULL";
+            DataTable before = await Query("SELECT COUNT(*) AS cnt FROM audit" + where + ";", token).ConfigureAwait(false);
+            if (before.Rows.Count == 0 || RowReader.GetLong(before.Rows[0], "cnt") == 0) return false;
+            await Query(
+                "UPDATE audit SET sequence = " + record.Sequence.Value.ToString(CultureInfo.InvariantCulture) +
+                ", previoushash = " + Sanitizer.Str(record.PreviousHash) + ", hash = " + Sanitizer.Str(record.Hash) +
+                ", sealedutc = " + Sanitizer.Ts(record.SealedUtc) + where + ";",
+                token).ConfigureAwait(false);
+            return true;
+        }
+
+        /// <inheritdoc />
+        public async Task<List<AuditRecord>> EnumerateSealedAsync(long fromSequence, int maxResults, CancellationToken token = default)
+        {
+            DataTable table = await Query("SELECT * FROM audit WHERE sequence >= " + fromSequence.ToString(CultureInfo.InvariantCulture) + " ORDER BY sequence LIMIT " + Math.Max(1, maxResults).ToString(CultureInfo.InvariantCulture) + ";", token).ConfigureAwait(false);
+            List<AuditRecord> result = new List<AuditRecord>();
+            foreach (DataRow row in table.Rows) result.Add(Map(row));
+            return result;
+        }
+
         private static string? NullableEnum<T>(T? value) where T : struct, Enum
         {
             return value.HasValue ? value.Value.ToString() : null;
@@ -113,7 +167,11 @@ namespace Pneuma.Core.Database.Sqlite.Implementations
                 DenialReason = RowReader.GetNullableString(row, "denialreason"),
                 BypassReason = RowReader.GetNullableString(row, "bypassreason"),
                 StatusCode = (row["statuscode"] == null || row["statuscode"] == DBNull.Value) ? (int?)null : RowReader.GetInt(row, "statuscode"),
-                CreatedUtc = RowReader.GetDateTime(row, "createdutc")
+                CreatedUtc = RowReader.GetDateTime(row, "createdutc"),
+                Sequence = (row["sequence"] == null || row["sequence"] == DBNull.Value) ? (long?)null : RowReader.GetLong(row, "sequence"),
+                PreviousHash = RowReader.GetNullableString(row, "previoushash"),
+                Hash = RowReader.GetNullableString(row, "hash"),
+                SealedUtc = RowReader.GetNullableDateTime(row, "sealedutc")
             };
         }
     }

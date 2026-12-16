@@ -38,6 +38,12 @@ namespace Test.Shared.Support
         /// <summary>The in-memory RecallDB fake the server is wired to (tenants, collections, documents).</summary>
         public FakeRecallDbClient Recall { get; private set; } = null!;
 
+        /// <summary>The in-memory graph the server uses.</summary>
+        public FakeLiteGraphClient Graph { get; private set; } = null!;
+
+        /// <summary>The server under test.</summary>
+        public PneumaServer Server => _Server;
+
         /// <summary>The blob store the server uses (the configured provider).</summary>
         public IBlobStore Blobs { get; private set; } = null!;
 
@@ -138,8 +144,10 @@ namespace Test.Shared.Support
                 }, logging);
             ConcurrencyManager concurrency = new ConcurrencyManager(new Pneuma.Core.Ingestion.Models.IngestionTuning());
             concurrency.InitializeAsync(Database, CancellationToken.None).GetAwaiter().GetResult();
-            _Server = new PneumaServer(settings, Database, authentication, authorization, capture, new FakeGraphRepositoryFactory(new FakeLiteGraphClient()), recall, recall, recall, provisioning, modelHealth, new NullArtifactStore(), blobs, concurrency, logging, telemetry);
+            Graph = new FakeLiteGraphClient();
+            _Server = new PneumaServer(settings, Database, authentication, authorization, capture, new FakeGraphRepositoryFactory(Graph), recall, recall, recall, provisioning, modelHealth, new NullArtifactStore(), blobs, concurrency, logging, telemetry);
             _Server.Start();
+            _Server.StartupComplete = true;
 
             BaseUrl = "http://127.0.0.1:" + port;
         }

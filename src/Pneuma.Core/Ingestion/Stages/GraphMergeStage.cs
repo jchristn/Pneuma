@@ -3,6 +3,7 @@ namespace Pneuma.Core.Ingestion.Stages
     using System;
     using System.Collections.Generic;
     using System.Globalization;
+    using System.Security.Cryptography;
     using System.Threading;
     using System.Threading.Tasks;
     using Pneuma.Core.Graph;
@@ -69,12 +70,21 @@ namespace Pneuma.Core.Ingestion.Stages
             source.Tags[Ontology.TagSubjectId] = job.SubjectId;
             source.Tags[Ontology.TagNodeType] = Ontology.NodeSource;
             source.Tags[Ontology.TagAssertedByJob] = job.Id;
+            if (context.SourceBytes != null && context.SourceBytes.Length > 0)
+            {
+                // Tamper-evident provenance: the hash of the bytes as ingested, on both the job record and the Source node,
+                // so the stored copy can be re-hashed and compared later.
+                job.SourceSha256 = Convert.ToHexString(SHA256.HashData(context.SourceBytes)).ToLowerInvariant();
+                source.Tags[Ontology.TagSha256] = job.SourceSha256;
+            }
             // Operator-supplied labels/tags also ride on the source graph node for provenance (labels as graph
             // labels, tags as graph tags), guarding the ontology's own reserved tag keys.
             IngestionMetadata.ApplyUserGraphMetadata(source, job);
             GraphNode createdSource = await graph.CreateNodeAsync(source, token).ConfigureAwait(false);
 
-            NodeMergeResult nodeMerge = await new SubgraphMerger(graph).MergeNodesAsync(subgraph, job.TenantId, job.SubjectId, createdSource.Id, job.Id, token).ConfigureAwait(false);
+            context.Suppressions = await GraphSuppressionSet.LoadAsync(_Deps.Db, job.TenantId, job.SubjectId, token).ConfigureAwait(false);
+            SubgraphMerger merger = new SubgraphMerger(graph) { Suppressions = context.Suppressions };
+            NodeMergeResult nodeMerge = await merger.MergeNodesAsync(subgraph, job.TenantId, job.SubjectId, createdSource.Id, job.Id, token).ConfigureAwait(false);
             MergeResult merge = new MergeResult
             {
                 NodeIds = nodeMerge.NodeIds,
@@ -82,6 +92,11 @@ namespace Pneuma.Core.Ingestion.Stages
                 SourceNodeId = createdSource.Id
             };
             if (!merge.NodeIds.Contains(createdSource.Id)) merge.NodeIds.Insert(0, createdSource.Id);
+            if (nodeMerge.SuppressedCount > 0)
+            {
+                PneumaMetrics.RecordGraphSuppressedCandidates("Node", nodeMerge.SuppressedCount);
+                context.AddWarning(nodeMerge.SuppressedCount + " extracted node(s) skipped because a curator deleted them.");
+            }
 
             // Materialize each cell as a Cell node linked to the source. The list is aligned one-to-one with the
             // input cells (empty string for a cell with no text) so summarization/chunking can look a chunk's

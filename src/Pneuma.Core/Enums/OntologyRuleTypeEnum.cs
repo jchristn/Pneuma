@@ -15,6 +15,11 @@ namespace Pneuma.Core.Enums
         /// <summary>A node of a type must have a name that matches a regular expression.</summary>
         NamePattern,
         /// <summary>A node or edge of a type must have at least a model confidence.</summary>
-        MinConfidence
+        MinConfidence,
+        /// <summary>
+        /// A node (optionally of a type) has one current relationship of an edge type at a time: a newer dated relationship
+        /// closes the older one instead of sitting beside it.
+        /// </summary>
+        OneAtATime
     }
 }

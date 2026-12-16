@@ -4,7 +4,7 @@
 <h1 align="center">Pneuma — breathing life into your information</h1>
 
 <p align="center">
-  <strong>v0.1.0 · ALPHA</strong><br>
+  <strong>v0.2.0 · ALPHA</strong><br>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/C%23-.NET-512bd4.svg" alt="C# / .NET">
   <img src="https://img.shields.io/badge/Docker-Compose-2496ed.svg" alt="Docker Compose">
@@ -62,16 +62,19 @@ Pneuma ships as a fully orchestrated **Docker Compose** stack: one command bring
 
 - **Ingestion pipeline** — Submit a document or URL and Pneuma runs it through an explicit **Categorize** phase (fetch → type-detect → extract semantic cells → classify into the ontology) and a **Hydrate** phase (merge into the graph, chunk, embed, and index), with per-stage live logs, prompt-provenance capture for reproducibility, and best-effort artifact storage (source, atoms, chunks, vectors, subgraph) in S3. Chunking (the **TextChunker** library), embedding, and summarization all run in-process — no external processing service.
 - **Editable, natural-language ontology** — The ontology that drives classification is a **prompt you can rewrite** — reshape the graph's node and edge types (Subject, Person, Organization, Work, Collection, Event, Place, Topic, …) without touching code. The graph merge accepts whatever types your ontology defines.
-- **Governed ontologies** — Define **versioned, approved ontologies** per tenant (node and edge types, constraint rules, and a SKOS-compatible taxonomy), draft them by hand or have a model **propose** one from your content, and pin an approved version to each subject. Rules warn, drop, quarantine for review, or reverse bad edges; the taxonomy tags content **deterministically** with no model call; classification is **reproducible** (per-subject temperature, a classification cache, drift checks); and graphs and ontologies **export** as JSON, JSON-LD, Turtle, GraphML, OWL, and SKOS. See [`ONTOLOGY.md`](ONTOLOGY.md).
-- **Guided subject creation**: Describe a subject in a sentence and a model drafts the rest: a brief, the questions people will ask, an ontology built to answer them, and prompt additions for answering, classification, query rewriting, and reranking. You edit, lock, or regenerate any of it, then add content and check which questions the content answers. Available in both operator dashboards and as MCP tools. See `NEW_SUBJECT_WIZARD.md`.
+- **Governed ontologies** — Define **versioned, approved ontologies** per tenant (node and edge types, constraint rules, and a SKOS-compatible taxonomy), draft them by hand or have a model **propose** one from your content, and pin an approved version to each subject. Rules warn, drop, quarantine for review, or reverse bad edges; the taxonomy tags content **deterministically** with no model call; classification is **reproducible** (per-subject temperature, a classification cache, drift checks); and graphs and ontologies **export** as JSON, JSON-LD, Turtle, GraphML, OWL, and SKOS. See [`docs/ONTOLOGY.md`](docs/ONTOLOGY.md).
+- **Guided subject creation**: Describe a subject in a sentence and a model drafts the rest: a brief, the questions people will ask, an ontology built to answer them, and prompt additions for answering, classification, query rewriting, and reranking. You edit, lock, or regenerate any of it, then add content and check which questions the content answers. Available in both operator dashboards and as MCP tools. See `archive/NEW_SUBJECT_WIZARD.md`.
 - **Knowledge graph** — Every source becomes provenance-anchored nodes and edges in **LiteGraph**, with entity resolution (canonical-name dedup), per-tenant isolation, and a node explorer for contents, links, adjacent nodes, relationships, rights, and authority.
+- **Graph explorer and editor** — A **Graph** view in the subject and admin dashboards draws a subject's graph on an interactive canvas: search and filter nodes, expand neighborhoods, find paths, and see where each fact came from. People with the right role on a subject can add, correct, and delete nodes and relationships; every change is recorded with its before and after state and can be reverted, hand-made facts survive re-ingestion, and deleted facts can be suppressed so ingestion does not bring them back. Also available as MCP tools.
+- **Temporal facts** — Relationships record when they were true (`validFrom`/`validTo`, extracted when the source says so) and when Pneuma learned them. A newer fact replaces an older one by closing it rather than deleting it, so the graph can be read "as of" any date in the explorer, the REST API, and MCP.
+- **Tamper-evident provenance** — Each ingested source's SHA-256 is recorded on its job and Source node and can be re-verified against the stored copy, and the audit log is sealed into a hash chain that can be walked to find any changed or missing record.
 - **Hybrid retrieval & grounded answers** — Blends lexical (full-text) and semantic (vector) search over **RecallDB** (Postgres + pgvector) with optional **graph-neighbor expansion**, optional **prompt rewrite** and **LLM re-ranking**, and returns a cited answer or an explicit refusal. One shared service backs both the REST and MCP answer paths.
 - **Metadata / facet scoping** — Ingest links with **labels** and **tags** that are stamped onto every chunk and graph node; then scope any search or answer to those facets with a per-request `metadataFilter` (required/excluded labels + tag conditions) merged with a subject's default filter. Distinct labels/tags are discoverable over REST and MCP.
 - **Conversations** — Chat turns are grouped into named, rehydratable **threads** (auto-titled from the conversation), with an agentic tool-call trace, automatic conversation compaction near the context window, per-turn timing/telemetry, and 👍/👎 feedback. Reopen, rename, and delete conversations from a management table on every dashboard.
 - **Per-subject configuration** — Each **subject** carries its own models (embedding/inference, optional reranking/prompt-rewrite), collection, retention window, thinking-visibility toggle, URL slug, and prompt overrides that layer on the global defaults.
 - **RAG evaluation harness** — Define ground-truth facts per subject and run **LLM-judged** evaluation passes over the real answer pipeline: async, cancellable runs with live SSE progress and per-fact verdict / score / reason / failure-mode results.
 - **Analytics** — Per-subject rollups: turn volume, latency percentiles (p50/p95/p99), per-stage timing, throughput, and feedback trends, rendered with hand-rolled SVG charts.
-- **Model Context Protocol (MCP)** — An in-process MCP endpoint (`POST /mcp`, JSON-RPC 2.0) exposes ~35 read/management tools — search, graph traversal, grounded query (with `metadataFilter`), subjects, jobs, links, threads, history, feedback, analytics, eval, request history, settings, and model-endpoint health — each **RBAC-mapped and audited** exactly like its REST twin, with bounded, paged enumerations.
+- **Model Context Protocol (MCP)** — An in-process MCP endpoint (`POST /mcp`, JSON-RPC 2.0) exposes about 60 tools — search, graph traversal and editing, grounded query (with `metadataFilter`), subjects, jobs, links, threads, history, feedback, analytics, eval, request history, settings, and model-endpoint health — each **RBAC-mapped and audited** exactly like its REST twin, with bounded, paged enumerations.
 - **Multi-tenant RBAC, fully audited** — Accounts, tenants, admins, users, credentials (email/password sessions or `access_`/`secret_` API keys), roles, permissions, and assignments, with explicit-deny > permit > implicit-deny evaluation and **every decision — including admin bypasses — persisted to the audit stream**.
 - **Bring your own model** — LLM access goes through a provider-neutral layer (**PolyPrompt**). Model endpoints are managed natively by Pneuma and cover eleven providers for embeddings and completions: **OpenAI, OpenAI-compatible, Gemini, Ollama, Azure OpenAI, Anthropic** (completions only), **Bedrock**, **Voyage AI** (embeddings only), and **Vertex AI, Ollama Cloud, xAI** — so you can run **fully offline** on Ollama or plug in a hosted model with a key. Endpoints take a `provider` plus provider-specific fields (deployment, API version, region, project, access-key id) and write-only secrets.
 - **Observability** — Prometheus metrics for HTTP, ingestion, integrations, and the retrieval/answer path; OpenTelemetry/Tempo traces with per-stage spans; and provisioned, domain-sectioned **Grafana** dashboards. See [`TELEMETRY.md`](TELEMETRY.md).
@@ -93,6 +96,8 @@ docker compose up -d
 The stack comes up with a seeded administrator, built-in RBAC roles, a default API key, and default model runners (Ollama active for offline use; OpenAI/Gemini activate when you supply keys). Once the services are healthy, open the **Admin dashboard** at [http://localhost:3010](http://localhost:3010) and sign in with `admin@pneuma` / `password`.
 
 > **Change every default credential before exposing any service beyond your machine.** Override the seeded admin with `PNEUMA_ADMIN_EMAIL` / `PNEUMA_ADMIN_PASSWORD` (see `docker/pneuma.json`).
+
+> **Kubernetes.** A Helm chart lives in [`k8s/helm/pneuma`](k8s/helm/pneuma) and Minikube scripts in [`minikube/`](minikube); see [`docs/KUBERNETES.md`](docs/KUBERNETES.md). Several server replicas can share one Postgres database.
 
 ### Services
 
@@ -233,14 +238,15 @@ Pneuma exposes a versioned REST API at `/v1.0/`. Authenticated endpoints take a 
 
 | Category | Representative endpoints | Description |
 |---|---|---|
-| Health / metrics | `GET /`, `GET /v1.0/api/health`, `GET /metrics` | Server info, health, Prometheus metrics |
+| Health / metrics | `GET /`, `GET /v1.0/api/health[/live,/ready]`, `GET /metrics` | Server info, health and probes, Prometheus metrics |
 | Auth & sessions | `POST /v1.0/token`, `POST /v1.0/token/refresh`, `GET/DELETE /v1.0/token` | Login, refresh (rotates), inspect, revoke |
 | Tenancy & RBAC | `/v1.0/{tenants,users,credentials,roles,permissions,assignments}` | CRUD for the multi-tenant RBAC model |
-| Audit | `GET /v1.0/audit` | The authorization/authentication audit stream |
+| Audit | `GET /v1.0/audit`, `GET /v1.0/audit/verify` | The authorization/authentication audit stream and its hash-chain check |
 | Subjects | `/v1.0/subjects`, `GET /v1.0/subjects/by-slug/{slug}` | Subject CRUD + slug resolution (delete cascades in the background) |
 | Links & ingestion | `/v1.0/subjects/{id}/links[/bulk]`, `/v1.0/jobs`, `GET /v1.0/links/{id}/{source,atoms,chunks,vectors,subgraph,log}` | Submit content, drive jobs, inspect per-stage artifacts |
 | Collections | `GET/PUT/DELETE /v1.0/collections` | RecallDB collection management (proxied) |
 | Search & graph | `GET /v1.0/search`, `GET /v1.0/subjects/{id}/search`, `GET /v1.0/graph/nodes/{id}[/edges,/neighbors]` | Full-text search and graph traversal |
+| Graph editing & provenance | `/v1.0/subjects/{id}/graph/{nodes,types,edits,suppressions}`, `/v1.0/graph/{nodes,edges}[/{id}]`, `GET /v1.0/graph/path`, `POST /v1.0/graph/edits/{id}/revert`, `POST /v1.0/subjects/{id}/provenance/verify` | Explore, edit, and revert a subject's graph; verify source hashes |
 | Grounded Q&A | `POST /v1.0/query`, `POST /v1.0/query/stream`, `POST /v1.0/chat/stream`, `POST /v1.0/warmup` | Cited answers (JSON or SSE), agentic chat, model warm-up |
 | Retrieval facets | `GET /v1.0/subjects/{id}/retrieval/{labels,tags}` | Discover distinct labels/tags for scoping |
 | Conversations | `/v1.0/threads`, `GET /v1.0/history[/{id}]`, `/v1.0/feedback` | Threads, chat history with telemetry, feedback |
@@ -334,12 +340,12 @@ REST_API.md · MCP_API.md · TELEMETRY.md · CHANGELOG.md
 Pneuma's five images (`jchristn77/pneuma-server`, `-postgres`, `-admin-ui`, `-subject-ui`, `-user-ui`) are built and pushed with the repo-root `build-*.sh` (macOS/Linux) or `build-*.bat` (Windows) scripts, each taking a version tag:
 
 ```bash
-./build-all.sh v0.1.0         # build + push all five
-./build-server.sh v0.1.0      # just the server
-./build-admin-ui.sh v0.1.0    # just the admin dashboard
+./build-all.sh v0.2.0         # build + push all five
+./build-server.sh v0.2.0      # just the server
+./build-admin-ui.sh v0.2.0    # just the admin dashboard
 ```
 
-On Windows, use the matching `.bat` script (`build-all.bat v0.1.0`).
+On Windows, use the matching `.bat` script (`build-all.bat v0.2.0`).
 
 Each script uses `docker buildx` to publish multi-architecture (`linux/amd64` + `linux/arm64`) images tagged `:latest` and `:<tag>`. The Compose stack references the pinned images, so a deployment `docker compose pull`s rather than building from source.
 

@@ -17,6 +17,7 @@ import ApiExplorerView from '../views/ApiExplorerView';
 import SettingsView from '../views/SettingsView';
 import CrawlersView from '../views/CrawlersView';
 import OntologiesView from '../views/OntologiesView';
+import GraphView from '../views/GraphView';
 import NotFound from './NotFound';
 import './Dashboard.css';
 
@@ -31,6 +32,8 @@ function Dashboard() {
         return <SubjectsView />;
       case 'ontologies':
         return <OntologiesView />;
+      case 'graph':
+        return <GraphView />;
       case 'links':
         return <LinksView />;
       case 'ingestion':

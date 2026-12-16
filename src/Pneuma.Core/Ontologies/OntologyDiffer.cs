@@ -73,6 +73,8 @@ namespace Pneuma.Core.Ontologies
                 case OntologyRuleTypeEnum.MinConfidence:
                     return (String.IsNullOrWhiteSpace(rule.NodeType) ? rule.EdgeType : rule.NodeType) + " confidence at least " +
                         rule.MinConfidence.ToString("0.##", CultureInfo.InvariantCulture) + action;
+                case OntologyRuleTypeEnum.OneAtATime:
+                    return (String.IsNullOrWhiteSpace(rule.NodeType) ? "Any node" : rule.NodeType) + " has one " + rule.EdgeType + " at a time";
                 default:
                     return rule.RuleType + action;
             }

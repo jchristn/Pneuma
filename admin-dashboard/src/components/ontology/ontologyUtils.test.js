@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ontologyError, exportText, newRule, RULE_FIELDS, RULE_TYPES } from './ontologyUtils';
+import { ontologyError, exportText, newRule, RULE_FIELDS, RULE_TYPES, isRuleFieldRequired, ruleMissingRequired, ruleUsesAction } from './ontologyUtils';
 
 describe('ontologyUtils', () => {
   it('appends the server-listed problems to the error message', () => {
@@ -21,5 +21,19 @@ describe('ontologyUtils', () => {
     RULE_TYPES.forEach((type) => expect(RULE_FIELDS[type].length).toBeGreaterThan(0));
     expect(newRule().id).toBe('');
     expect(newRule('MaxOutgoing').ruleType).toBe('MaxOutgoing');
+  });
+
+  it('offers OneAtATime with a required edge type, an optional node type, and no action or maximum', () => {
+    expect(RULE_TYPES).toContain('OneAtATime');
+    expect(RULE_FIELDS.OneAtATime).toEqual(['nodeType', 'edgeType']);
+    expect(RULE_FIELDS.OneAtATime).not.toContain('maxCount');
+    expect(ruleUsesAction('OneAtATime')).toBe(false);
+    expect(ruleUsesAction('MaxOutgoing')).toBe(true);
+    expect(isRuleFieldRequired('OneAtATime', 'edgeType')).toBe(true);
+    expect(isRuleFieldRequired('OneAtATime', 'nodeType')).toBe(false);
+    expect(ruleMissingRequired(newRule('OneAtATime'))).toBe(true);
+    expect(ruleMissingRequired({ ...newRule('OneAtATime'), edgeType: ' ' })).toBe(true);
+    expect(ruleMissingRequired({ ...newRule('OneAtATime'), edgeType: 'HEADED_BY' })).toBe(false);
+    expect(ruleMissingRequired(newRule('MaxOutgoing'))).toBe(false);
   });
 });

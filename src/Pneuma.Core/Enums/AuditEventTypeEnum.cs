@@ -31,6 +31,8 @@ namespace Pneuma.Core.Enums
         /// <summary>A crawl plan's credentials or security-relevant settings changed.</summary>
         CrawlPlanSecurityChanged,
         /// <summary>An ontology version was approved or retired, or a subject's pinned ontology version changed.</summary>
-        OntologyGovernance
+        OntologyGovernance,
+        /// <summary>A node or edge in a subject's knowledge graph was created, changed, deleted, or reverted by a person.</summary>
+        GraphEdit
     }
 }

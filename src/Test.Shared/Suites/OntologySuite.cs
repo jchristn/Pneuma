@@ -73,7 +73,7 @@ namespace Test.Shared.Suites
                         string text = OntologyDefinitionRenderer.Render(OntologyTestData.Governed());
                         Check(text.Contains("- Person: A named individual."), "node type with description");
                         Check(text.Contains("- WORKS_FOR (Person -> Organization): Employment."), "edge type with endpoints");
-                        Check(text.Contains("A Work has at most 1 CREATED_BY relationship."), "cardinality constraint");
+                        Check(text.Contains("A Work has at most 1 CREATED_BY relationship at a time."), "cardinality constraint");
                         Check(text.Contains("Every Person must have content."), "required field constraint");
                         Check(text.Contains("Use only the node and relationship types listed above"), "closed vocabulary note");
                         Check(text.Contains("Prefer Organization for named teams."), "guidance");

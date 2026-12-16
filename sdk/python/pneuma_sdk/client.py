@@ -174,6 +174,23 @@ class PneumaClient:
         """GET /v1.0/api/health -> health payload."""
         return self._request("GET", "/v1.0/api/health")
 
+    def health_live(self) -> Any:
+        """GET /v1.0/api/health/live -> ``{"status": "live"}``."""
+        return self._request("GET", "/v1.0/api/health/live")
+
+    def health_ready(self) -> Any:
+        """GET /v1.0/api/health/ready -> ``{"status": "ready"}``.
+
+        A 503 (not ready) does not raise: its body, ``{"status": "starting" | "unavailable", "reason": ...}``,
+        is returned instead. Other non-2xx statuses raise :class:`PneumaError`.
+        """
+        try:
+            return self._request("GET", "/v1.0/api/health/ready")
+        except PneumaError as err:
+            if err.status == 503:
+                return err.body if isinstance(err.body, dict) else {"status": "unavailable", "reason": None}
+            raise
+
     # ------------------------------------------------------------------
     # Tokens / authentication
     # ------------------------------------------------------------------
@@ -494,6 +511,17 @@ class PneumaClient:
                 max_results, skip, order, search, extra={"tenantId": tenant_id}
             ),
         )
+
+    def verify_audit_chain(self, from_sequence: Optional[int] = None, max_records: Optional[int] = None) -> Any:
+        """GET /v1.0/audit/verify (system administrator): verify the tamper-evident audit hash chain.
+
+        Audit records carry ``sequence``, ``previousHash``, ``hash``, and ``sealedUtc``.
+
+        Returns:
+            ``{"valid", "checked", "firstSequence", "lastSequence", "anchorHash", "brokenAtSequence", "reason",
+            "unsealedCount"}``.
+        """
+        return self._request("GET", "/v1.0/audit/verify", params=self._clean({"fromSequence": from_sequence, "maxRecords": max_records}))
 
     # ------------------------------------------------------------------
     # Subjects
@@ -1491,13 +1519,230 @@ class PneumaClient:
         """GET /v1.0/graph/nodes/{id}."""
         return self._request("GET", f"/v1.0/graph/nodes/{node_id}")
 
-    def get_neighbors(self, node_id: str) -> Any:
-        """GET /v1.0/graph/nodes/{id}/neighbors."""
-        return self._request("GET", f"/v1.0/graph/nodes/{node_id}/neighbors")
+    def get_neighbors(self, node_id: str, as_of: Optional[str] = None) -> Any:
+        """GET /v1.0/graph/nodes/{id}/neighbors. ``as_of`` (YYYY, YYYY-MM, or YYYY-MM-DD) keeps neighbors joined by a relationship valid then."""
+        return self._request("GET", f"/v1.0/graph/nodes/{node_id}/neighbors", params={"asOf": as_of})
 
-    def get_edges(self, node_id: str) -> Any:
-        """GET /v1.0/graph/nodes/{id}/edges."""
-        return self._request("GET", f"/v1.0/graph/nodes/{node_id}/edges")
+    def get_edges(self, node_id: str, as_of: Optional[str] = None) -> Any:
+        """GET /v1.0/graph/nodes/{id}/edges. ``as_of`` (YYYY, YYYY-MM, or YYYY-MM-DD) keeps relationships valid then; undated ones always count."""
+        return self._request("GET", f"/v1.0/graph/nodes/{node_id}/edges", params={"asOf": as_of})
+
+    # ------------------------------------------------------------------
+    # Graph explorer
+    # ------------------------------------------------------------------
+
+    def list_subject_graph_nodes(
+        self,
+        subject_id: str,
+        type: Optional[str] = None,
+        q: Optional[str] = None,
+        include_system: bool = False,
+        max_results: Optional[int] = None,
+        skip: Optional[int] = None,
+    ) -> Any:
+        """GET /v1.0/subjects/{id}/graph/nodes: EnumerationResult of GraphNode, sorted by name.
+
+        Args:
+            subject_id: Subject identifier.
+            type: Only nodes of this node type.
+            q: Case-insensitive substring matched against name or canonical name.
+            include_system: Include system node types (left out by default).
+            max_results: Page size (default 100).
+            skip: Records to skip.
+        """
+        params = {"type": type, "q": q, "includeSystem": "true" if include_system else None, "maxResults": max_results, "skip": skip}
+        return self._request("GET", f"/v1.0/subjects/{subject_id}/graph/nodes", params=self._clean(params))
+
+    def get_subject_graph_types(self, subject_id: str) -> Any:
+        """GET /v1.0/subjects/{id}/graph/types -> ``{"subjectId", "nodeTypes": [{"type", "count"}], "truncated"}``."""
+        return self._request("GET", f"/v1.0/subjects/{subject_id}/graph/types")
+
+    def get_graph_subgraph(self, node_id: str, depth: int = 1, max_nodes: int = 100, max_edges: int = 300, as_of: Optional[str] = None) -> Any:
+        """GET /v1.0/graph/nodes/{id}/subgraph -> ``{"nodes": [GraphNode], "edges": [GraphEdge]}``.
+
+        ``as_of`` (YYYY, YYYY-MM, or YYYY-MM-DD) keeps only relationships valid then.
+        """
+        return self._request(
+            "GET",
+            f"/v1.0/graph/nodes/{node_id}/subgraph",
+            params={"depth": depth, "maxNodes": max_nodes, "maxEdges": max_edges, "asOf": as_of},
+        )
+
+    def find_graph_path(self, from_node_id: str, to_node_id: str, max_depth: int = 4, as_of: Optional[str] = None) -> Any:
+        """GET /v1.0/graph/path -> ``{"found", "nodes", "edges", "visited"}``, the shortest undirected path in order.
+
+        ``as_of`` (YYYY, YYYY-MM, or YYYY-MM-DD) follows only relationships valid then.
+        """
+        return self._request("GET", "/v1.0/graph/path", params={"from": from_node_id, "to": to_node_id, "maxDepth": max_depth, "asOf": as_of})
+
+    def get_graph_node_provenance(self, node_id: str) -> Any:
+        """GET /v1.0/graph/nodes/{id}/provenance.
+
+        Returns:
+            ``{"nodeId", "curated", "sources": [{"nodeId", "name", "url", "linkId", "jobId", "sha256"}],
+            "excerpts": [{"nodeId", "sourceNodeId", "text"}]}``.
+        """
+        return self._request("GET", f"/v1.0/graph/nodes/{node_id}/provenance")
+
+    # ------------------------------------------------------------------
+    # Graph curation
+    # ------------------------------------------------------------------
+
+    def create_graph_node(
+        self,
+        subject_id: str,
+        node_type: str,
+        name: str,
+        canonical_name: Optional[str] = None,
+        content: Optional[str] = None,
+        labels: Optional[List[str]] = None,
+        tags: Optional[Dict[str, str]] = None,
+        reason: Optional[str] = None,
+    ) -> Any:
+        """POST /v1.0/graph/nodes -> 201 GraphNode. Reserved tag keys are rejected with 400."""
+        body = {
+            "subjectId": subject_id,
+            "nodeType": node_type,
+            "name": name,
+            "canonicalName": canonical_name,
+            "content": content,
+            "labels": labels,
+            "tags": tags,
+            "reason": reason,
+        }
+        return self._request("POST", "/v1.0/graph/nodes", json_body={k: v for k, v in body.items() if v is not None})
+
+    def update_graph_node(
+        self,
+        node_id: str,
+        node_type: Optional[str] = None,
+        name: Optional[str] = None,
+        canonical_name: Optional[str] = None,
+        content: Optional[str] = None,
+        labels: Optional[List[str]] = None,
+        tags: Optional[Dict[str, str]] = None,
+        reason: Optional[str] = None,
+    ) -> Any:
+        """PUT /v1.0/graph/nodes/{id} -> GraphNode.
+
+        Omitted (None) fields keep their value; ``tags`` replaces the node's non-reserved tags. System nodes
+        answer 409.
+        """
+        body = {
+            "nodeType": node_type,
+            "name": name,
+            "canonicalName": canonical_name,
+            "content": content,
+            "labels": labels,
+            "tags": tags,
+            "reason": reason,
+        }
+        return self._request("PUT", f"/v1.0/graph/nodes/{node_id}", json_body={k: v for k, v in body.items() if v is not None})
+
+    def delete_graph_node(self, node_id: str, suppress: bool = True, reason: Optional[str] = None) -> Any:
+        """DELETE /v1.0/graph/nodes/{id}: delete a node and its edges -> the delete GraphEdit.
+
+        With ``suppress`` (default True, as on the server), a suppression is recorded so re-ingestion does not recreate the node.
+        """
+        params = {"suppress": "true" if suppress else "false", "reason": reason}
+        return self._request("DELETE", f"/v1.0/graph/nodes/{node_id}", params=self._clean(params))
+
+    def create_graph_edge(
+        self,
+        from_node_id: str,
+        to_node_id: str,
+        edge_type: str,
+        confidence: Optional[float] = None,
+        tags: Optional[Dict[str, str]] = None,
+        reason: Optional[str] = None,
+        valid_from: Optional[str] = None,
+        valid_to: Optional[str] = None,
+    ) -> Any:
+        """POST /v1.0/graph/edges -> 201 GraphEdge. ``valid_from``/``valid_to`` (YYYY, YYYY-MM, or YYYY-MM-DD) bound when it held."""
+        body = {
+            "fromNodeId": from_node_id,
+            "toNodeId": to_node_id,
+            "edgeType": edge_type,
+            "confidence": confidence,
+            "validFrom": valid_from,
+            "validTo": valid_to,
+            "tags": tags,
+            "reason": reason,
+        }
+        return self._request("POST", "/v1.0/graph/edges", json_body={k: v for k, v in body.items() if v is not None})
+
+    def update_graph_edge(
+        self,
+        edge_id: str,
+        edge_type: Optional[str] = None,
+        confidence: Optional[float] = None,
+        tags: Optional[Dict[str, str]] = None,
+        reason: Optional[str] = None,
+        valid_from: Optional[str] = None,
+        valid_to: Optional[str] = None,
+    ) -> Any:
+        """PUT /v1.0/graph/edges/{id} -> GraphEdge. Omitted (None) fields keep their value; ``""`` clears a valid-time bound."""
+        body = {"edgeType": edge_type, "confidence": confidence, "tags": tags, "reason": reason, "validFrom": valid_from, "validTo": valid_to}
+        return self._request("PUT", f"/v1.0/graph/edges/{edge_id}", json_body={k: v for k, v in body.items() if v is not None})
+
+    def delete_graph_edge(self, edge_id: str, suppress: bool = True, reason: Optional[str] = None) -> Any:
+        """DELETE /v1.0/graph/edges/{id} -> the delete GraphEdit. ``suppress`` blocks re-ingestion from recreating it."""
+        params = {"suppress": "true" if suppress else "false", "reason": reason}
+        return self._request("DELETE", f"/v1.0/graph/edges/{edge_id}", params=self._clean(params))
+
+    def list_graph_edits(
+        self,
+        subject_id: str,
+        entity_id: Optional[str] = None,
+        max_results: Optional[int] = None,
+        skip: Optional[int] = None,
+    ) -> Any:
+        """GET /v1.0/subjects/{id}/graph/edits: EnumerationResult of GraphEdit, newest first.
+
+        GraphEdit: ``{"id", "tenantId", "subjectId", "entityKind": "Node" | "Edge", "entityId",
+        "operation": "Create" | "Update" | "Delete", "beforeJson", "afterJson", "reason", "userId",
+        "revertsEditId", "revertedByEditId", "createdUtc"}``.
+        """
+        params = {"entityId": entity_id, "maxResults": max_results, "skip": skip}
+        return self._request("GET", f"/v1.0/subjects/{subject_id}/graph/edits", params=self._clean(params))
+
+    def get_graph_edit(self, edit_id: str) -> Any:
+        """GET /v1.0/graph/edits/{id} -> GraphEdit."""
+        return self._request("GET", f"/v1.0/graph/edits/{edit_id}")
+
+    def revert_graph_edit(self, edit_id: str, reason: Optional[str] = None) -> Any:
+        """POST /v1.0/graph/edits/{id}/revert -> the reverting GraphEdit (409 when already reverted or superseded)."""
+        body: Dict[str, Any] = {}
+        if reason is not None:
+            body["reason"] = reason
+        return self._request("POST", f"/v1.0/graph/edits/{edit_id}/revert", json_body=body)
+
+    def list_graph_suppressions(self, subject_id: str, max_results: Optional[int] = None, skip: Optional[int] = None) -> Any:
+        """GET /v1.0/subjects/{id}/graph/suppressions: EnumerationResult of GraphSuppression.
+
+        GraphSuppression: ``{"id", "tenantId", "subjectId", "entityKind", "nodeType", "canonicalName",
+        "fromNodeId", "toNodeId", "edgeType", "editId", "createdByUserId", "createdUtc"}``.
+        """
+        return self._request("GET", f"/v1.0/subjects/{subject_id}/graph/suppressions", params=self._clean({"maxResults": max_results, "skip": skip}))
+
+    def delete_graph_suppression(self, suppression_id: str) -> None:
+        """DELETE /v1.0/graph/suppressions/{id}: lift a suppression (204)."""
+        return self._request("DELETE", f"/v1.0/graph/suppressions/{suppression_id}")
+
+    # ------------------------------------------------------------------
+    # Provenance
+    # ------------------------------------------------------------------
+
+    def verify_subject_provenance(self, subject_id: str, skip: int = 0, max_results: int = 50) -> Any:
+        """POST /v1.0/subjects/{id}/provenance/verify: check a page of completed jobs (newest first) against their hashes.
+
+        Returns:
+            ``{"subjectId", "checked", "matched", "mismatched", "missing", "notRecorded", "skip", "maxResults",
+            "endOfResults", "results": [{"jobId", "linkId", "sourceUrl", "sourceNodeId", "recordedSha256",
+            "graphSha256", "actualSha256", "status"}]}`` where ``status`` is one of ``Match``, ``Mismatch``,
+            ``MissingBlob``, ``MissingNode``, ``NotRecorded``.
+        """
+        return self._request("POST", f"/v1.0/subjects/{subject_id}/provenance/verify", params={"skip": skip, "maxResults": max_results})
 
     # ------------------------------------------------------------------
     # Search & ask (user)

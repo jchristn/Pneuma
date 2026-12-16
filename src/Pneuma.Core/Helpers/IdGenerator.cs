@@ -160,6 +160,14 @@ namespace Pneuma.Core.Helpers
         /// <returns>Subject question identifier.</returns>
         public static string GenerateSubjectQuestionId() => Generate(Constants.SubjectQuestionPrefix);
 
+        /// <summary>Generate a graph edit record identifier.</summary>
+        /// <returns>Identifier.</returns>
+        public static string GenerateGraphEditId() => Generate(Constants.GraphEditPrefix);
+
+        /// <summary>Generate a graph suppression identifier.</summary>
+        /// <returns>Identifier.</returns>
+        public static string GenerateGraphSuppressionId() => Generate(Constants.GraphSuppressionPrefix);
+
         /// <summary>Generate a request history entry identifier.</summary>
         /// <returns>Request history identifier.</returns>
         public static string GenerateRequestHistoryId() => Generate(Constants.RequestHistoryPrefix);

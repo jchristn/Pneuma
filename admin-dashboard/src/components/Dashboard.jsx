@@ -41,6 +41,7 @@ import EvalView from '../views/EvalView';
 import CrawlPlansView from '../views/CrawlPlansView';
 import CrawlOperationsView from '../views/CrawlOperationsView';
 import OntologiesView from '../views/OntologiesView';
+import GraphView from '../views/GraphView';
 
 const VIEWS = {
   home: HomeView,
@@ -53,6 +54,7 @@ const VIEWS = {
   'ingestion-jobs': IngestionJobsView,
   'crawl-plans': CrawlPlansView,
   ontologies: OntologiesView,
+  graph: GraphView,
   'crawl-operations': CrawlOperationsView,
   'model-runners': ModelRunnersView,
   prompts: PromptsView,

@@ -36,5 +36,38 @@ namespace Pneuma.Core.Database.Interfaces
         /// <param name="token">Cancellation token.</param>
         /// <returns>Number of rows deleted.</returns>
         Task<int> PruneAsync(DateTime olderThanUtc, CancellationToken token = default);
+    
+
+        /// <summary>List the oldest records not yet sealed into the audit chain, in sealing order (creation time, then id).</summary>
+        /// <param name="maxResults">Maximum records to return.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Unsealed records, oldest first.</returns>
+        Task<List<AuditRecord>> EnumerateUnsealedAsync(int maxResults, CancellationToken token = default);
+
+        /// <summary>Count the records not yet sealed into the audit chain.</summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The number of unsealed records.</returns>
+        Task<long> CountUnsealedAsync(CancellationToken token = default);
+
+        /// <summary>Read the sealed record with the highest sequence.</summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The last sealed record, or null when nothing is sealed.</returns>
+        Task<AuditRecord?> ReadLastSealedAsync(CancellationToken token = default);
+
+        /// <summary>
+        /// Seal one record: store its sequence, previous hash, hash, and sealing time. Only an unsealed record is changed.
+        /// </summary>
+        /// <param name="record">The record with <see cref="AuditRecord.Sequence"/>, <see cref="AuditRecord.PreviousHash"/>,
+        /// <see cref="AuditRecord.Hash"/>, and <see cref="AuditRecord.SealedUtc"/> set.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>True when the record was sealed; false when it was already sealed or no longer exists.</returns>
+        Task<bool> SealAsync(AuditRecord record, CancellationToken token = default);
+
+        /// <summary>List sealed records in chain order starting at a sequence.</summary>
+        /// <param name="fromSequence">First sequence to return (inclusive).</param>
+        /// <param name="maxResults">Maximum records to return.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Sealed records ordered by sequence.</returns>
+        Task<List<AuditRecord>> EnumerateSealedAsync(long fromSequence, int maxResults, CancellationToken token = default);
     }
 }

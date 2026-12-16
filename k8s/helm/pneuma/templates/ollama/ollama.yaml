@@ -1,0 +1,76 @@
+{{- if .Values.ollama.enabled }}
+{{- $name := include "pneuma.componentName" (dict "root" $ "component" "ollama") }}
+{{- if and .Values.ollama.persistence.enabled (not .Values.ollama.persistence.existingClaim) }}
+{{ include "pneuma.pvc" (dict "root" $ "component" "ollama" "name" "models" "persistence" .Values.ollama.persistence) }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" "ollama") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "pneuma.selectorLabels" (dict "root" $ "component" "ollama") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pneuma.selectorLabels" (dict "root" $ "component" "ollama") | nindent 8 }}
+    spec:
+      {{- include "pneuma.podCommon" . | nindent 6 }}
+      containers:
+        - name: ollama
+          image: {{ include "pneuma.image" (dict "root" $ "image" .Values.ollama.image) }}
+          imagePullPolicy: {{ .Values.ollama.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 11434
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 4
+          resources:
+            {{- toYaml .Values.ollama.resources | nindent 12 }}
+          volumeMounts:
+            - name: models
+              mountPath: /root/.ollama
+      volumes:
+        - name: models
+          {{- if .Values.ollama.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "pneuma.claimName" (dict "root" $ "component" "ollama" "name" "models" "persistence" .Values.ollama.persistence) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+      {{- with include "pneuma.scheduling" .Values.ollama}}{{- . | nindent 6 }}{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" "ollama") | nindent 4 }}
+spec:
+  type: {{ .Values.ollama.service.type }}
+  selector:
+    {{- include "pneuma.selectorLabels" (dict "root" $ "component" "ollama") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.ollama.service.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}

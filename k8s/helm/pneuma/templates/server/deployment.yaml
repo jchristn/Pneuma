@@ -1,0 +1,135 @@
+{{- include "pneuma.validate" . -}}
+{{- $disk := eq (include "pneuma.server.diskBlobs" .) "true" -}}
+{{- $blobPersistence := and $disk .Values.server.persistence.blobs.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "pneuma.componentName" (dict "root" $ "component" "server") }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" "server") | nindent 4 }}
+spec:
+  replicas: {{ .Values.server.replicaCount }}
+  strategy:
+    {{- if .Values.server.strategy }}
+    {{- toYaml .Values.server.strategy | nindent 4 }}
+    {{- else if and $blobPersistence (ne .Values.server.persistence.blobs.accessMode "ReadWriteMany") }}
+    type: Recreate
+    {{- else }}
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+    {{- end }}
+  selector:
+    matchLabels:
+      {{- include "pneuma.selectorLabels" (dict "root" $ "component" "server") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pneuma.selectorLabels" (dict "root" $ "component" "server") | nindent 8 }}
+        {{- with .Values.server.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- if not .Values.server.existingConfigSecret }}
+        checksum/config: {{ include (print $.Template.BasePath "/server/secret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- with .Values.server.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "pneuma.podCommon" . | nindent 6 }}
+      terminationGracePeriodSeconds: {{ .Values.server.terminationGracePeriodSeconds }}
+      {{- with .Values.server.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        {{- if .Values.server.waitForDependencies }}
+        {{- if eq (lower (toString .Values.server.config.database.type)) "postgresql" }}
+        {{- $dbHost := default (include "pneuma.db.host" .) .Values.server.config.database.hostname }}
+        {{- $dbPort := default (include "pneuma.db.port" .) .Values.server.config.database.port }}
+        {{- include "pneuma.waitFor" (dict "root" $ "name" "database" "host" $dbHost "port" $dbPort) | nindent 8 }}
+        {{- end }}
+        {{- if not .Values.server.config.integrations.liteGraph.endpoint }}
+        {{- include "pneuma.waitFor" (dict "root" $ "name" "litegraph" "host" (include "pneuma.componentName" (dict "root" $ "component" "litegraph")) "port" .Values.litegraph.service.port) | nindent 8 }}
+        {{- end }}
+        {{- if not .Values.server.config.integrations.recallDb.endpoint }}
+        {{- include "pneuma.waitFor" (dict "root" $ "name" "recalldb" "host" (include "pneuma.componentName" (dict "root" $ "component" "recalldb")) "port" .Values.recalldb.service.port) | nindent 8 }}
+        {{- end }}
+        {{- if not .Values.server.config.integrations.documentAtom.endpoint }}
+        {{- include "pneuma.waitFor" (dict "root" $ "name" "documentatom" "host" (include "pneuma.componentName" (dict "root" $ "component" "documentatom")) "port" .Values.documentatom.service.port) | nindent 8 }}
+        {{- end }}
+        {{- if and .Values.less3.enabled (not .Values.server.config.s3.endpoint) }}
+        {{- include "pneuma.waitFor" (dict "root" $ "name" "less3" "host" (include "pneuma.componentName" (dict "root" $ "component" "less3")) "port" .Values.less3.service.port) | nindent 8 }}
+        {{- end }}
+        {{- end }}
+        {{- include "pneuma.copyConfig" (dict "root" $ "file" "pneuma.json") | nindent 8 }}
+      containers:
+        - name: server
+          image: {{ include "pneuma.image" (dict "root" $ "image" .Values.server.image) }}
+          imagePullPolicy: {{ .Values.server.image.pullPolicy }}
+          {{- with .Values.server.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.server.config.rest.port }}
+              protocol: TCP
+          {{- with .Values.server.extraEnv }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.server.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.server.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.server.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.server.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /app/config
+            - name: logs
+              mountPath: /app/logs
+            {{- if $disk }}
+            - name: blobs
+              mountPath: /app/blobs
+            {{- end }}
+            - name: shm
+              mountPath: /dev/shm
+      volumes:
+        - name: config-src
+          secret:
+            secretName: {{ default (include "pneuma.componentName" (dict "root" $ "component" "server-config")) .Values.server.existingConfigSecret }}
+        - name: config
+          emptyDir: {}
+        - name: logs
+          {{- if .Values.server.persistence.logs.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "pneuma.claimName" (dict "root" $ "component" "server" "name" "logs" "persistence" .Values.server.persistence.logs) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if $disk }}
+        - name: blobs
+          {{- if $blobPersistence }}
+          persistentVolumeClaim:
+            claimName: {{ include "pneuma.claimName" (dict "root" $ "component" "server" "name" "blobs" "persistence" .Values.server.persistence.blobs) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.server.shmSize }}
+      {{- with include "pneuma.scheduling" .Values.server}}{{- . | nindent 6 }}{{- end }}

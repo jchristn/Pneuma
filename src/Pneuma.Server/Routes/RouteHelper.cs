@@ -3,6 +3,8 @@ namespace Pneuma.Server.Routes
     using System;
     using System.Threading.Tasks;
     using Pneuma.Core.Enums;
+    using Pneuma.Core.Graph;
+    using Pneuma.Core.Graph.Curation;
     using Pneuma.Core.Ingestion.Enums;
     using Pneuma.Core.Integrations.Implementations;
     using Pneuma.Core.Requests;
@@ -16,6 +18,9 @@ namespace Pneuma.Server.Routes
     /// </summary>
     public static class RouteHelper
     {
+        /// <summary>The error message for an invalid <c>asOf</c> value.</summary>
+        public const string AsOfError = "asOf must be a date: YYYY, YYYY-MM, or YYYY-MM-DD.";
+
         /// <summary>Default exception handler for routes: log-free 500 with a JSON error body.</summary>
         /// <param name="ctx">HTTP context.</param>
         /// <param name="e">Exception.</param>
@@ -27,6 +32,16 @@ namespace Pneuma.Server.Routes
                 ctx.Response.StatusCode = 400;
                 ctx.Response.ContentType = "application/json";
                 await ctx.Response.Send(Json.Serialize(new ErrorResponse("BadRequest", e.Message))).ConfigureAwait(false);
+                return;
+            }
+
+            // A graph curation rule (bad input, unknown element, system element, duplicate, superseded edit) carries its own
+            // status and error code.
+            if (e is GraphCurationException curation)
+            {
+                ctx.Response.StatusCode = curation.StatusCode;
+                ctx.Response.ContentType = "application/json";
+                await ctx.Response.Send(Json.Serialize(new ErrorResponse(curation.Error, e.Message))).ConfigureAwait(false);
                 return;
             }
 
@@ -76,6 +91,21 @@ namespace Pneuma.Server.Routes
             string? raw = ctx.Request.Query.Elements?[name];
             if (raw == null) return null;
             return System.Net.WebUtility.UrlDecode(raw);
+        }
+
+        /// <summary>
+        /// Read the optional <c>asOf</c> query parameter: a partial date (<c>YYYY</c>, <c>YYYY-MM</c>, or <c>YYYY-MM-DD</c>)
+        /// naming the period whose relationships to keep.
+        /// </summary>
+        /// <param name="ctx">HTTP context.</param>
+        /// <param name="asOf">The period, or null when the parameter is absent or empty.</param>
+        /// <returns>False when the parameter is present but not a valid partial date.</returns>
+        public static bool TryAsOf(HttpContextBase ctx, out TemporalPeriod? asOf)
+        {
+            asOf = null;
+            string? raw = Query(ctx, "asOf");
+            if (String.IsNullOrWhiteSpace(raw)) return true;
+            return TemporalPeriod.TryParsePoint(raw, out asOf);
         }
 
         /// <summary>

@@ -154,6 +154,49 @@ if (result.restartRequired) {
 }
 ```
 
+### Graph curation
+
+Search a subject's graph, fix a node with a reason, delete a duplicate with a suppression (so re-ingestion does not
+bring it back), and undo an edit. Every change is recorded as a graph edit.
+
+```js
+const nodes = await client.listSubjectGraphNodes(subjectId, { type: 'Person', q: 'lovelace', maxResults: 20 });
+const node = nodes.objects[0];
+
+await client.updateGraphNode(node.id, { name: 'Ada Lovelace', canonicalName: 'ada lovelace', reason: 'Use the full name' });
+
+// Delete a duplicate and suppress it; returns the delete edit.
+const duplicate = nodes.objects[1];
+await client.deleteGraphNode(duplicate.id, { suppress: true, reason: 'Duplicate of Ada Lovelace' });
+
+// Review recent edits and revert the last one (409 if already reverted or superseded).
+const edits = await client.listGraphEdits(subjectId, { maxResults: 10 });
+for (const e of edits.objects) console.log(e.createdUtc, e.operation, e.entityKind, e.entityId, e.reason);
+await client.revertGraphEdit(edits.objects[0].id, 'Deleted the wrong node');
+
+// Suppressions can be listed and lifted.
+const { objects: suppressions } = await client.listGraphSuppressions(subjectId);
+```
+
+### Provenance
+
+```js
+// Re-hash a page of the subject's ingested sources and compare with the recorded hashes.
+const result = await client.verifySubjectProvenance(subjectId, { skip: 0, maxResults: 50 });
+console.log(result.checked, result.matched, result.mismatched, result.missing);
+for (const item of result.results.filter((r) => r.status !== 'Match')) {
+    console.log(item.status, item.sourceUrl, item.recordedSha256, item.actualSha256);
+}
+
+// Where did a node come from?
+const provenance = await client.getGraphNodeProvenance(node.id);
+
+// Verify the tamper-evident audit chain (system administrator).
+const audit = await client.verifyAuditChain();
+console.log(audit.valid, audit.checked, audit.anchorHash, audit.unsealedCount);
+if (!audit.valid) console.log('broken at', audit.brokenAtSequence, audit.reason);
+```
+
 ### Error handling
 
 Any non-2xx response throws an `PneumaError` carrying the HTTP `status` and the
@@ -183,6 +226,7 @@ Successful responses return the parsed JSON body, or `null` for `204 No Content`
 
 ### System
 - `health()`
+- `healthLive()`, `healthReady()` — readiness returns the `{ status, reason }` body on 503 instead of throwing
 
 ### Tokens / auth
 - `login(email, password, tenantId?)` — POSTs `/v1.0/token`, stores the token
@@ -209,7 +253,8 @@ order, search }` options object as its last argument.
 - `listAssignments(userId, options?)`, `createAssignment(a)`, `deleteAssignment(id)`
 
 ### Audit
-- `listAudit(tenantId?, options?)`
+- `listAudit(tenantId?, options?)` — records carry `sequence`, `previousHash`, `hash`, `sealedUtc`
+- `verifyAuditChain({ fromSequence?, maxRecords? }?)`
 
 ### Subjects
 - `listSubjects(options?)`, `createSubject(subject)`, `getSubject(id)`, `updateSubject(id, subject)`, `deleteSubject(id)`
@@ -278,6 +323,21 @@ await client.setSubjectOntology(subjectId, draft.id);
 ### Knowledge graph
 - `getNode(id)`, `getNeighbors(id)`, `getEdges(id)`
 
+### Graph explorer
+- `listSubjectGraphNodes(subjectId, { type?, q?, includeSystem?, skip?, maxResults? }?)`, `getSubjectGraphTypes(subjectId)`
+- `getGraphSubgraph(id, { depth?, maxNodes?, maxEdges? }?)`, `findGraphPath(from, to, maxDepth = 4)`, `getGraphNodeProvenance(id)`
+
+### Graph curation
+- `createGraphNode({ subjectId, nodeType, name, canonicalName?, content?, labels?, tags?, reason? })`
+- `updateGraphNode(id, { nodeType?, name?, canonicalName?, content?, labels?, tags?, reason? })`
+- `deleteGraphNode(id, { suppress?, reason? }?)`
+- `createGraphEdge({ fromNodeId, toNodeId, edgeType, confidence?, tags?, reason? })`, `updateGraphEdge(id, update)`, `deleteGraphEdge(id, { suppress?, reason? }?)`
+- `listGraphEdits(subjectId, { entityId?, skip?, maxResults? }?)`, `getGraphEdit(id)`, `revertGraphEdit(id, reason?)`
+- `listGraphSuppressions(subjectId, options?)`, `deleteGraphSuppression(id)`
+
+### Provenance
+- `verifySubjectProvenance(subjectId, { skip?, maxResults? }?)`
+
 ### Search & ask
 - `search(q, max = 20)`
 - `query({ question, maxResults?, subjectId?, metadataFilter? })`
@@ -305,7 +365,8 @@ node test/harness.mjs [baseUrl] [email] [password]
 Defaults: `http://127.0.0.1:8080`, `admin@pneuma`, `password`.
 
 `npm test` first runs `test/upload.test.mjs`, which tests the upload and download helpers offline against a loopback
-HTTP server (`npm run test:upload` runs it alone).
+HTTP server (`npm run test:upload` runs it alone), then `test/graph.test.mjs`, which does the same for the graph
+explorer, graph curation, provenance, audit verification, and health probe methods (`npm run test:graph`).
 
 ## License
 

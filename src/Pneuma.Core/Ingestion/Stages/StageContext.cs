@@ -28,6 +28,9 @@ namespace Pneuma.Core.Ingestion.Stages
         /// <summary>The hex SHA-256 of the fetched source bytes, used for re-ingestion delta detection.</summary>
         public string ContentHash { get; set; } = String.Empty;
 
+        /// <summary>The subject's curator suppressions, loaded by the graph merge stage and reused by relationship consolidation.</summary>
+        public GraphSuppressionSet? Suppressions { get; set; } = null;
+
         /// <summary>The extracted semantic cells (cell extraction).</summary>
         public List<ExtractedCell> Cells { get; set; } = new List<ExtractedCell>();
 

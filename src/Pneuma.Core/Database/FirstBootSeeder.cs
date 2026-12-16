@@ -308,6 +308,7 @@ namespace Pneuma.Core.Database
             // "user's question about the subject" is unique to the new wording, re-healing older copies. The expected
             // prefix matches the old stored default so only unedited copies are healed.
             await HealPromptAsync(db, "user.answer", "You are answering a fan's question", DefaultUserAnswerPrompt, "user's question about the subject", token).ConfigureAwait(false);
+            await HealExactPromptAsync(db, "ontology.classify.format", PolyPromptClassifier.PreviousOutputContract, PolyPromptClassifier.DefaultOutputContract, token).ConfigureAwait(false);
             await HealPromptAsync(db, "assistant.system", "You are Pneuma's knowledge assistant.", DefaultAssistantSystemPrompt, "hybrid (keyword + semantic) search", token).ConfigureAwait(false);
         }
 
@@ -451,6 +452,21 @@ namespace Pneuma.Core.Database
                 Active = true
             };
             await db.Prompts.CreateAsync(prompt, token).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Replace a stored prompt with new default content only when it still holds exactly <paramref name="previousContent"/>
+        /// (the earlier default). An edited copy is left alone, and once replaced the update does not run again.
+        /// </summary>
+        private static async Task HealExactPromptAsync(DatabaseDriverBase db, string key, string previousContent, string newContent, CancellationToken token)
+        {
+            Prompt? existing = await db.Prompts.ReadByKeyAsync(null, key, token).ConfigureAwait(false);
+            if (existing == null) return;
+            if (!String.Equals(existing.Content ?? String.Empty, previousContent, StringComparison.Ordinal)) return;
+
+            existing.Content = newContent;
+            existing.Version += 1;
+            await db.Prompts.UpdateAsync(existing, token).ConfigureAwait(false);
         }
 
         /// <summary>

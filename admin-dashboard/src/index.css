@@ -662,6 +662,11 @@ label.has-tip, dt.has-tip { text-decoration: underline dotted var(--color-border
 /* When the chat view is mounted, the workspace must not scroll — only the inner message list does. */
 .workspace:has(.chat-view) { overflow: hidden; display: flex; flex-direction: column; }
 .workspace:has(.chat-view) .chat-view { flex: 1 1 auto; }
+/* The graph view is canvas-first: it fills the workspace with tighter padding and scrolls inside its tabs. */
+.workspace:has(.gx-view) { overflow: hidden; display: flex; flex-direction: column; padding: var(--spacing-md) var(--spacing-lg); }
+.workspace:has(.gx-view) > .workspace-tabs { margin-bottom: var(--spacing-sm); }
+.workspace:has(.gx-view) .gx-view { flex: 1 1 auto; }
+@media (max-width: 640px) { .workspace:has(.gx-view) { padding: var(--spacing-sm); } }
 .chat-view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex: 0 0 auto; }
 .chat-view-head .page-title, .chat-view-head .page-subtitle { margin-bottom: 0.15rem; }
 .chat-head-actions { display: flex; align-items: center; gap: 0.6rem; flex: 0 0 auto; }

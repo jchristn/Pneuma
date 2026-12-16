@@ -1,0 +1,129 @@
+{{- if .Values.postgres.enabled }}
+{{- $name := include "pneuma.componentName" (dict "root" $ "component" "postgres") }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" "postgres") | nindent 4 }}
+type: Opaque
+stringData:
+  password: {{ .Values.secrets.postgresPassword | quote }}
+---
+# Same scripts as docker/postgres/init: create the per-service databases and enable the RecallDB extensions.
+# They run only when the data directory is empty (first boot).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-init
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" "postgres") | nindent 4 }}
+data:
+  01-create-databases.sql: |
+    SELECT 'CREATE DATABASE {{ .Values.databases.less3 }}'     WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '{{ .Values.databases.less3 }}')\gexec
+    SELECT 'CREATE DATABASE {{ .Values.databases.litegraph }}' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '{{ .Values.databases.litegraph }}')\gexec
+    SELECT 'CREATE DATABASE {{ .Values.databases.recalldb }}'  WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '{{ .Values.databases.recalldb }}')\gexec
+  02-recalldb-extensions.sql: |
+    \connect {{ .Values.databases.recalldb }}
+    CREATE EXTENSION IF NOT EXISTS vector;
+    CREATE EXTENSION IF NOT EXISTS pg_trgm;
+---
+{{- if and .Values.postgres.persistence.enabled (not .Values.postgres.persistence.existingClaim) }}
+{{ include "pneuma.pvc" (dict "root" $ "component" "postgres" "name" "data" "persistence" .Values.postgres.persistence) }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" "postgres") | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "pneuma.selectorLabels" (dict "root" $ "component" "postgres") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pneuma.selectorLabels" (dict "root" $ "component" "postgres") | nindent 8 }}
+    spec:
+      {{- include "pneuma.podCommon" . | nindent 6 }}
+      containers:
+        - name: postgres
+          image: {{ include "pneuma.image" (dict "root" $ "image" .Values.postgres.image) }}
+          imagePullPolicy: {{ .Values.postgres.image.pullPolicy }}
+          ports:
+            - name: postgres
+              containerPort: 5432
+              protocol: TCP
+          env:
+            - name: POSTGRES_DB
+              value: {{ .Values.databases.pneuma | quote }}
+            - name: POSTGRES_USER
+              value: {{ .Values.postgres.username | quote }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $name }}
+                  key: password
+            # A subdirectory, so a volume root with lost+found does not block initdb.
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          # TCP check (-h 127.0.0.1): during first init Postgres listens only on the local socket.
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -p 5432 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -p 5432 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -h 127.0.0.1 -p 5432 -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.postgres.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: data
+          {{- if .Values.postgres.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "pneuma.claimName" (dict "root" $ "component" "postgres" "name" "data" "persistence" .Values.postgres.persistence) }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: init
+          configMap:
+            name: {{ $name }}-init
+      {{- with include "pneuma.scheduling" .Values.postgres}}{{- . | nindent 6 }}{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" "postgres") | nindent 4 }}
+spec:
+  type: {{ .Values.postgres.service.type }}
+  selector:
+    {{- include "pneuma.selectorLabels" (dict "root" $ "component" "postgres") | nindent 4 }}
+  ports:
+    - name: postgres
+      port: {{ .Values.postgres.service.port }}
+      targetPort: postgres
+      protocol: TCP
+{{- end }}

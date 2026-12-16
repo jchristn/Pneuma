@@ -8,6 +8,9 @@ namespace Pneuma.Core.Database.Mysql.Queries
     /// </summary>
     internal static class MysqlSchema
     {
+        /// <summary>Bootstrap statement for the leases table, run before migrations so they can be applied under a lease.</summary>
+        internal const string LeasesTable = "CREATE TABLE IF NOT EXISTS leases (name VARCHAR(128) PRIMARY KEY, holder VARCHAR(256) NOT NULL, expiresutc VARCHAR(32) NOT NULL, updatedutc VARCHAR(32) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
+
         /// <summary>
         /// All schema migrations in version order.
         /// </summary>
@@ -279,6 +282,13 @@ namespace Pneuma.Core.Database.Mysql.Queries
                 list.Add(new SchemaMigration(37, "Add link file name", new List<string>
                 {
                     "ALTER TABLE subjectlinks ADD COLUMN filename VARCHAR(256);"
+                }));
+                list.Add(new SchemaMigration(38, "Add graph curation edits and suppressions, the audit hash chain, and job source hashes", new List<string>
+                {
+                    "CREATE TABLE IF NOT EXISTS graphedits (id VARCHAR(64) PRIMARY KEY, tenantid VARCHAR(64) NOT NULL, subjectid VARCHAR(64) NOT NULL, entitykind VARCHAR(16) NOT NULL, entityid VARCHAR(128) NOT NULL, operation VARCHAR(16) NOT NULL, beforejson LONGTEXT, afterjson LONGTEXT, reason TEXT, userid VARCHAR(64), revertseditid VARCHAR(64), revertedbyeditid VARCHAR(64), createdutc VARCHAR(32) NOT NULL, KEY idx_graphedits_tenant_subject (tenantid, subjectid, createdutc), KEY idx_graphedits_tenant_entity (tenantid, entityid, createdutc));",
+                    "CREATE TABLE IF NOT EXISTS graphsuppressions (id VARCHAR(64) PRIMARY KEY, tenantid VARCHAR(64) NOT NULL, subjectid VARCHAR(64) NOT NULL, entitykind VARCHAR(16) NOT NULL, nodetype VARCHAR(256), canonicalname VARCHAR(512), fromnodeid VARCHAR(128), tonodeid VARCHAR(128), edgetype VARCHAR(256), editid VARCHAR(64), createdbyuserid VARCHAR(64), createdutc VARCHAR(32) NOT NULL, KEY idx_graphsuppressions_tenant_subject (tenantid, subjectid, createdutc));",
+                    "ALTER TABLE audit ADD COLUMN sequence BIGINT NULL, ADD COLUMN previoushash VARCHAR(64) NULL, ADD COLUMN hash VARCHAR(64) NULL, ADD COLUMN sealedutc VARCHAR(32) NULL, ADD UNIQUE KEY idx_audit_sequence (sequence), ADD KEY idx_audit_unsealed (sequence, createdutc, id);",
+                    "ALTER TABLE ingestionjobs ADD COLUMN sourcesha256 VARCHAR(64) NULL;"
                 }));
                 return list;
             }

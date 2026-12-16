@@ -1,0 +1,599 @@
+# Default values for the Pneuma chart.
+#
+# The defaults deploy a self-contained evaluation stack: the Pneuma server and three dashboards, DocumentAtom,
+# RecallDB, LiteGraph, a bundled Postgres (pgvector), and Less3 as the S3-compatible blob store. For production,
+# point at an external Postgres (postgres.enabled=false + externalDatabase.*), change every value under
+# `secrets`, and review resources and persistence. See docs/KUBERNETES.md.
+
+nameOverride: ""
+fullnameOverride: ""
+
+global:
+  # Image pull secrets applied to every pod.
+  imagePullSecrets: []
+  # Storage class for every PVC that does not set its own. Empty uses the cluster default.
+  storageClass: ""
+
+# Image used by the init containers that wait for dependencies and copy configuration files into writable
+# volumes. Any image with `sh`, `cp`, and `nc -z` works.
+initImage:
+  repository: busybox
+  tag: "1.37"
+  pullPolicy: IfNotPresent
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Secrets. Rendered into Kubernetes Secrets (server pneuma.json, LiteGraph, RecallDB, and Less3 settings files,
+# and the Postgres password). The defaults match docker/compose.yaml and are for evaluation only.
+# ---------------------------------------------------------------------------------------------------------------
+secrets:
+  # Password for the bundled Postgres (user `postgres.username`). Ignored when postgres.enabled=false; set
+  # externalDatabase.password instead.
+  postgresPassword: "pneuma"
+  # Pneuma auth.tokenSigningKey.
+  tokenSigningKey: "pneuma-development-signing-key-change-me-please-0001"
+  # Pneuma auth.adminApiKeys (bearer keys with system-administrator rights).
+  adminApiKeys:
+    - "pneumaadmin"
+  # Password of the first-boot administrator (seed.adminEmail). Only used when the database is empty.
+  adminPassword: "password"
+  # LiteGraph admin bearer token (LiteGraph.AdminBearerToken; Pneuma integrations.liteGraph.bearerToken).
+  liteGraphAdminToken: "litegraphadmin"
+  # LiteGraph Encryption.Key (64 hex chars) and Encryption.Iv (32 hex chars).
+  liteGraphEncryptionKey: "0000000000000000000000000000000000000000000000000000000000000000"
+  liteGraphEncryptionIv: "00000000000000000000000000000000"
+  # RecallDB admin API key (RecallDB AdminApiKeys; Pneuma integrations.recallDb.bearerToken).
+  recallDbAdminKey: "recalldbadmin"
+  # Less3 AdminApiKey.
+  less3AdminApiKey: "less3admin"
+  # S3 access and secret key Pneuma uses for the blob store. Less3 seeds `default` / `default` on first boot.
+  s3AccessKey: "default"
+  s3SecretKey: "default"
+
+# ---------------------------------------------------------------------------------------------------------------
+# Pneuma server
+# ---------------------------------------------------------------------------------------------------------------
+server:
+  replicaCount: 1
+  image:
+    repository: jchristn77/pneuma-server
+    tag: "v0.2.0"
+    pullPolicy: IfNotPresent
+  # Name of an existing Secret with a `pneuma.json` key. When set, the chart does not render pneuma.json and
+  # `server.config` plus the Pneuma entries in `secrets` are ignored for the server.
+  existingConfigSecret: ""
+  service:
+    type: ClusterIP
+    port: 8080
+    nodePort: null
+    annotations: {}
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+  # Size of the memory-backed /dev/shm for the headless Chromium used by the crawler.
+  shmSize: 256Mi
+  # Init containers wait for in-cluster dependencies (Postgres, LiteGraph, RecallDB, DocumentAtom, Less3).
+  waitForDependencies: true
+  # Rolling update when the blob store is shared (S3 or ReadWriteMany); Recreate otherwise (computed).
+  strategy: {}
+  extraEnv: []
+  podAnnotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "8080"
+    prometheus.io/path: "/metrics"
+  podLabels: {}
+  podSecurityContext: {}
+  securityContext: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  terminationGracePeriodSeconds: 60
+  # Probes (D16). Startup covers migrations, which run under the `schema-migrations` lease and can wait up to
+  # five minutes for another replica, so the default allows ten minutes.
+  startupProbe:
+    httpGet:
+      path: /v1.0/api/health/live
+      port: http
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 120
+  livenessProbe:
+    httpGet:
+      path: /v1.0/api/health/live
+      port: http
+    periodSeconds: 15
+    timeoutSeconds: 3
+    failureThreshold: 4
+  readinessProbe:
+    httpGet:
+      path: /v1.0/api/health/ready
+      port: http
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  persistence:
+    # Blob volume mounted at /app/blobs. Only created when integrations.blob.provider is Disk.
+    blobs:
+      enabled: true
+      size: 20Gi
+      storageClass: ""
+      # Use ReadWriteMany to run several replicas with the Disk provider.
+      accessMode: ReadWriteOnce
+      existingClaim: ""
+    # Log volume mounted at /app/logs. Disabled uses an emptyDir; logs also go to stdout.
+    logs:
+      enabled: false
+      size: 2Gi
+      storageClass: ""
+      accessMode: ReadWriteOnce
+      existingClaim: ""
+  # pneuma.json. Rendered into a Secret together with the values under `secrets`. Values left empty ("" or 0)
+  # are filled in by the chart: database connection, service endpoints, and the Ollama seed URL. Any key the
+  # server accepts can be added here; the server writes missing fields with their defaults at startup.
+  config:
+    rest:
+      hostname: "*"
+      port: 8080
+      ssl: false
+    cors:
+      allowOrigins: "*"
+      allowMethods: "GET, POST, PUT, DELETE, OPTIONS, HEAD"
+      allowHeaders: "Content-Type, Authorization, X-Api-Key, x-token, x-tenant-guid, x-email, x-password, x-access-key, x-secret-key"
+      exposeHeaders: "*"
+      maxAgeSeconds: 86400
+    logging:
+      consoleLogging: true
+      fileLogging: true
+      logDirectory: "/app/logs"
+      logFilename: "pneuma.log"
+      minimumSeverity: 1
+      logHttpRequests: false
+    database:
+      # Postgresql is required for more than one replica. The bundled or external Postgres fills in hostname,
+      # port, databaseName, and username when they are empty.
+      type: "Postgresql"
+      filename: "pneuma.db"
+      hostname: ""
+      port: 0
+      databaseName: ""
+      username: ""
+      maxConnections: 32
+      commandTimeoutSeconds: 30
+    auth:
+      issuer: "pneuma"
+      tokenLifetimeMinutes: 60
+    requestHistory:
+      enabled: true
+      maxRequestBodyBytes: 65536
+      maxResponseBodyBytes: 65536
+      retentionDays: 30
+      pruneIntervalMinutes: 60
+    ingestion:
+      fetchSafety:
+        blockPrivateAddresses: true
+        allowedPrivateHosts: []
+        maxDownloadBytes: 104857600
+        allowInvalidCertificates: false
+        maxRequestsPerHost: 2
+      maxUploadBytes: 104857600
+      maxConcurrentTasks: 8
+      pollIntervalMs: 2000
+      maxAttempts: 3
+      requeueInterruptedJobs: true
+      maxInterruptedRequeues: 3
+      stageTimeoutSeconds: 1800
+      useHeadlessBrowser: true
+      browserNavigationTimeoutMs: 60000
+      userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+      stageConcurrency:
+        contentRetrieval: 4
+        typeDetection: 8
+        cellExtraction: 8
+        classification: 2
+        graphMerge: 8
+        summarization: 4
+        chunking: 8
+        embedding: 1
+        indexing: 8
+    integrations:
+      documentAtom:
+        # Empty: the in-cluster DocumentAtom service.
+        endpoint: ""
+      recallDb:
+        # Empty: the in-cluster RecallDB service.
+        endpoint: ""
+        tenantId: "pneuma"
+        tenantName: "Pneuma"
+        defaultCollectionName: "default"
+        defaultCollectionDimensionality: 384
+      liteGraph:
+        # Empty: the in-cluster LiteGraph service.
+        endpoint: ""
+        tenantGuid: "00000000-0000-0000-0000-000000000000"
+      blob:
+        # S3 (default, Less3 or an external S3 store) or Disk (the server's /app/blobs volume).
+        provider: "S3"
+        directory: "/app/blobs"
+      resilience:
+        timeoutMilliseconds: 100000
+        maxConcurrentRequests: 8
+        retryCount: 2
+        retryDelayMilliseconds: 500
+    retrieval:
+      useInvertedIndex: true
+      neighborExpansionEnabled: true
+      chatMaxToolIterations: 6
+      neighborExpansionMaxNodes: 10
+      vectorMinimumScore: 0
+    modelRunner:
+      maxConcurrentRequests: 4
+      maxQueueDepth: 16
+    s3:
+      enabled: true
+      # Empty: the in-cluster Less3 service (requires less3.enabled).
+      endpoint: ""
+      region: "us-west-1"
+      forcePathStyle: true
+      buckets:
+        source: "pneuma-source"
+        atoms: "pneuma-atoms"
+        chunks: "pneuma-chunks"
+        embeddings: "pneuma-embeddings"
+        subgraph: "pneuma-subgraph"
+        blobs: "pneuma-blobs"
+    telemetry:
+      # OTLP trace export. Off by default; set otlpEndpoint to your collector (for example a Tempo or
+      # OpenTelemetry Collector service) and enable. /metrics is served regardless.
+      enabled: false
+      serviceName: "pneuma-server"
+      otlpEndpoint: ""
+      otlpProtocol: "grpc"
+      prometheusEnabled: true
+    diagnostics:
+      runStartupProbes: true
+      failFastOnStartupProbe: false
+    seed:
+      accountName: "Pneuma"
+      tenantName: "System"
+      adminEmail: "admin@pneuma"
+      adminFirstName: "Pneuma"
+      adminLastName: "Administrator"
+      # Empty: the in-cluster Ollama service when ollama.enabled, else http://ollama:11434.
+      ollamaBaseUrl: ""
+      openAiBaseUrl: "https://api.openai.com/v1"
+      geminiBaseUrl: "https://generativelanguage.googleapis.com/v1beta"
+    crawling:
+      schedulerEnabled: true
+      schedulerIntervalSeconds: 15
+      maxConcurrentOperations: 2
+      claimMinutes: 30
+      allowedLocalRoots: []
+    linkRefresh:
+      enabled: true
+      intervalSeconds: 60
+      batchSize: 50
+    wizard:
+      defaultQuestionCount: 12
+      maxQuestions: 40
+      maxOntologyTypes: 60
+      maxGroundingCharacters: 6000
+      maxGroundingUrls: 10
+      maxPromptCharacters: 4000
+      timeoutSeconds: 300
+      coverageMaxQuestions: 12
+    ontology:
+      workerEnabled: true
+      workerPollIntervalMs: 2000
+      maxGraphNodes: 100000
+      maxViolationsPerJob: 500
+      maxProposalSampleCells: 50
+      maxDriftSampleSize: 25
+      cacheRetentionDays: 90
+
+# ---------------------------------------------------------------------------------------------------------------
+# Dashboards (nginx serving the built SPA on port 80). The dashboards have no build-time API URL: the login
+# page asks for the server URL (default http://localhost:8080), so the API must be reachable from the browser,
+# through port-forward, a NodePort, or the Ingress.
+# ---------------------------------------------------------------------------------------------------------------
+dashboards:
+  admin:
+    enabled: true
+    image:
+      repository: jchristn77/pneuma-admin-ui
+      tag: "v0.2.0"
+      pullPolicy: IfNotPresent
+  subject:
+    enabled: true
+    image:
+      repository: jchristn77/pneuma-subject-ui
+      tag: "v0.2.0"
+      pullPolicy: IfNotPresent
+  user:
+    enabled: true
+    image:
+      repository: jchristn77/pneuma-user-ui
+      tag: "v0.2.0"
+      pullPolicy: IfNotPresent
+  # Shared by the three dashboards.
+  replicaCount: 1
+  service:
+    type: ClusterIP
+    port: 80
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Bundled Postgres (pgvector). For evaluation. Production should use an external Postgres.
+# ---------------------------------------------------------------------------------------------------------------
+postgres:
+  enabled: true
+  image:
+    repository: jchristn77/pneuma-postgres
+    tag: "v0.2.0"
+    pullPolicy: IfNotPresent
+  username: "pneuma"
+  # Pneuma's own database. LiteGraph, RecallDB, and Less3 use the databases named under `databases`, which the
+  # init scripts create on first boot.
+  database: "pneuma"
+  service:
+    type: ClusterIP
+    port: 5432
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  persistence:
+    enabled: true
+    size: 20Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    existingClaim: ""
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Used when postgres.enabled=false. The server, LiteGraph, RecallDB, and Less3 all connect here. Create the
+# litegraph, recalldb, and less3 databases first, and enable the vector and pg_trgm extensions in recalldb.
+externalDatabase:
+  host: ""
+  port: 5432
+  username: "pneuma"
+  password: ""
+
+# Database names, used by both the bundled and an external Postgres.
+databases:
+  pneuma: "pneuma"
+  litegraph: "litegraph"
+  recalldb: "recalldb"
+  less3: "less3"
+
+# ---------------------------------------------------------------------------------------------------------------
+# LiteGraph (knowledge graph). Stores its data in Postgres.
+# ---------------------------------------------------------------------------------------------------------------
+litegraph:
+  image:
+    repository: jchristn77/litegraph
+    tag: "v9.0.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8701
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  # LiteGraph keeps graph data in Postgres; this optional volume holds its backups directory (/app/backups).
+  persistence:
+    enabled: false
+    size: 5Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    existingClaim: ""
+  ui:
+    enabled: true
+    image:
+      repository: jchristn77/litegraph-ui
+      tag: "v9.0.0"
+      pullPolicy: IfNotPresent
+    # Browser-reachable LiteGraph URL (the UI calls it from the browser).
+    serverUrl: "http://localhost:8701"
+    service:
+      type: ClusterIP
+      port: 3000
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------------------------------------------
+# DocumentAtom (type detection and cell extraction).
+# ---------------------------------------------------------------------------------------------------------------
+documentatom:
+  image:
+    repository: jchristn77/documentatom
+    tag: "v3.0.0"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8000
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  ui:
+    enabled: false
+    image:
+      repository: jchristn77/documentatom-ui
+      tag: "v3.0.0"
+      pullPolicy: IfNotPresent
+    serverUrl: "http://localhost:8000"
+    service:
+      type: ClusterIP
+      port: 3000
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------------------------------------------
+# RecallDB (vector + full-text retrieval). Stores its data in Postgres (pgvector).
+# ---------------------------------------------------------------------------------------------------------------
+recalldb:
+  image:
+    repository: jchristn77/recalldb-server
+    tag: "v0.2.1"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8600
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  dashboard:
+    enabled: true
+    image:
+      repository: jchristn77/recalldb-dashboard
+      tag: "v0.2.1"
+      pullPolicy: IfNotPresent
+    serverUrl: "http://localhost:8600"
+    service:
+      type: ClusterIP
+      port: 8601
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Less3 (S3-compatible blob store). Used when integrations.blob.provider is S3 and s3.endpoint is empty.
+# ---------------------------------------------------------------------------------------------------------------
+less3:
+  enabled: true
+  image:
+    repository: jchristn77/less3
+    tag: "v4.0.0"
+    pullPolicy: IfNotPresent
+  region: "us-west-1"
+  service:
+    type: ClusterIP
+    port: 8000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  persistence:
+    enabled: true
+    size: 50Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    existingClaim: ""
+  ui:
+    enabled: false
+    image:
+      repository: jchristn77/less3-ui
+      tag: "v4.0.0"
+      pullPolicy: IfNotPresent
+    serverUrl: "http://localhost:8100"
+    service:
+      type: ClusterIP
+      port: 3000
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Ollama (optional local model runner). Off by default.
+# ---------------------------------------------------------------------------------------------------------------
+ollama:
+  enabled: false
+  image:
+    repository: ollama/ollama
+    tag: "0.31.2"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 11434
+  resources:
+    requests:
+      cpu: "1"
+      memory: 4Gi
+    limits:
+      cpu: "4"
+      memory: 8Gi
+  persistence:
+    enabled: true
+    size: 30Gi
+    storageClass: ""
+    accessMode: ReadWriteOnce
+    existingClaim: ""
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Resources for the optional third-party web UIs (LiteGraph UI, DocumentAtom UI, Less3 UI, RecallDB dashboard)
+# unless the UI sets its own `resources`.
+uiResources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# Every chart-created PVC gets `helm.sh/resource-policy: keep` so `helm uninstall` leaves data in place.
+keepPersistentVolumeClaims: true
+
+# ---------------------------------------------------------------------------------------------------------------
+# Ingress (off by default). Host-based routing for the API and the three dashboards. Leave a host empty to skip
+# it. Large uploads and streamed chat answers need body-size and read-timeout settings on the controller; see
+# docs/KUBERNETES.md.
+# ---------------------------------------------------------------------------------------------------------------
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    api: ""
+    admin: ""
+    subject: ""
+    user: ""
+  # Standard Ingress TLS entries, for example:
+  # - secretName: pneuma-tls
+  #   hosts: [pneuma-api.example.com, pneuma-admin.example.com]
+  tls: []
+
+# Prometheus Operator ServiceMonitor for the server's /metrics endpoint.
+metrics:
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}

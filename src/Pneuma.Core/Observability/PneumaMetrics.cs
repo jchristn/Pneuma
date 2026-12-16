@@ -45,6 +45,13 @@ namespace Pneuma.Core.Observability
         private static readonly ConcurrentDictionary<string, long> _IngestionPartial = new ConcurrentDictionary<string, long>();
         private static readonly ConcurrentDictionary<string, long> _ModelRetries = new ConcurrentDictionary<string, long>();
         private static readonly ConcurrentDictionary<string, long> _IngestionRetired = new ConcurrentDictionary<string, long>();
+        private static readonly ConcurrentDictionary<string, long> _GraphEdits = new ConcurrentDictionary<string, long>();
+        private static readonly ConcurrentDictionary<string, long> _GraphSuppressedCandidates = new ConcurrentDictionary<string, long>();
+        private static readonly ConcurrentDictionary<string, long> _GraphSuperseded = new ConcurrentDictionary<string, long>();
+        private static readonly ConcurrentDictionary<string, long> _AuditSealed = new ConcurrentDictionary<string, long>();
+        private static readonly ConcurrentDictionary<string, long> _AuditChainVerifications = new ConcurrentDictionary<string, long>();
+        private static readonly ConcurrentDictionary<string, long> _ProvenanceVerifications = new ConcurrentDictionary<string, long>();
+        private static readonly ConcurrentDictionary<string, long> _LeaseAcquisitions = new ConcurrentDictionary<string, long>();
         private static readonly ConcurrentDictionary<string, long> _IngestionRechunk = new ConcurrentDictionary<string, long>();
         private static readonly ConcurrentDictionary<string, MetricHistogram> _ModelLimiterWait = new ConcurrentDictionary<string, MetricHistogram>();
         private static readonly ConcurrentDictionary<string, long> _CrawlOperations = new ConcurrentDictionary<string, long>();
@@ -124,6 +131,68 @@ namespace Pneuma.Core.Observability
             string key = "kind=\"" + Escape(safeKind) + "\"";
             long amount = Math.Max(0, count);
             _IngestionRetired.AddOrUpdate(key, amount, (k, existing) => existing + amount);
+        }
+
+        /// <summary>Record a graph curation edit.</summary>
+        /// <param name="operation">Create, Update, Delete, or Revert.</param>
+        /// <param name="kind">Node or Edge.</param>
+        public static void RecordGraphEdit(string operation, string kind)
+        {
+            string key = "operation=\"" + Escape(operation) + "\",kind=\"" + Escape(kind) + "\"";
+            _GraphEdits.AddOrUpdate(key, 1, (k, existing) => existing + 1);
+        }
+
+        /// <summary>Record extracted candidates ingestion skipped because a person suppressed them.</summary>
+        /// <param name="kind">Node or Edge.</param>
+        /// <param name="count">Number of candidates skipped.</param>
+        public static void RecordGraphSuppressedCandidates(string kind, int count)
+        {
+            if (count <= 0) return;
+            string key = "kind=\"" + Escape(kind) + "\"";
+            _GraphSuppressedCandidates.AddOrUpdate(key, count, (k, existing) => existing + count);
+        }
+
+        /// <summary>Record relationships ingestion closed because a newer one replaced them under a one-at-a-time rule.</summary>
+        /// <param name="count">Number of relationships closed.</param>
+        public static void RecordGraphSuperseded(int count)
+        {
+            if (count <= 0) return;
+            _GraphSuperseded.AddOrUpdate(String.Empty, count, (k, existing) => existing + count);
+        }
+
+        /// <summary>Record audit records sealed into the hash chain.</summary>
+        /// <param name="count">Number of records sealed.</param>
+        public static void RecordAuditSealed(int count)
+        {
+            if (count <= 0) return;
+            _AuditSealed.AddOrUpdate(String.Empty, count, (k, existing) => existing + count);
+        }
+
+        /// <summary>Record an audit chain verification.</summary>
+        /// <param name="result">valid or broken.</param>
+        public static void RecordAuditChainVerification(string result)
+        {
+            string key = "result=\"" + Escape(result) + "\"";
+            _AuditChainVerifications.AddOrUpdate(key, 1, (k, existing) => existing + 1);
+        }
+
+        /// <summary>Record source verification outcomes.</summary>
+        /// <param name="status">The provenance status.</param>
+        /// <param name="count">Number of sources with that status.</param>
+        public static void RecordProvenanceVerifications(string status, int count)
+        {
+            if (count <= 0) return;
+            string key = "status=\"" + Escape(status) + "\"";
+            _ProvenanceVerifications.AddOrUpdate(key, count, (k, existing) => existing + count);
+        }
+
+        /// <summary>Record a lease acquisition attempt.</summary>
+        /// <param name="lease">Lease name.</param>
+        /// <param name="result">acquired or busy.</param>
+        public static void RecordLeaseAcquisition(string lease, string result)
+        {
+            string key = "lease=\"" + Escape(lease) + "\",result=\"" + Escape(result) + "\"";
+            _LeaseAcquisitions.AddOrUpdate(key, 1, (k, existing) => existing + 1);
         }
 
         /// <summary>Record a finished crawl operation and its duration.</summary>
@@ -354,6 +423,13 @@ namespace Pneuma.Core.Observability
             AppendCounterFamily(sb, "pneuma_ingestion_failures_total", "Failed ingestion jobs by failure category", _IngestionFailures);
             AppendCounterFamily(sb, "pneuma_ingestion_partial_total", "Work an ingestion job dropped but completed without, by stage and reason", _IngestionPartial);
             AppendCounterFamily(sb, "pneuma_ingestion_retired_total", "Output removed from earlier versions of links and from failed attempts, by kind", _IngestionRetired);
+            AppendCounterFamily(sb, "pneuma_graph_edits_total", "Graph curation edits by operation and element kind", _GraphEdits);
+            AppendCounterFamily(sb, "pneuma_graph_suppressed_candidates_total", "Extracted candidates ingestion skipped because a person suppressed them, by kind", _GraphSuppressedCandidates);
+            AppendCounterFamily(sb, "pneuma_graph_relationships_superseded_total", "Relationships ingestion closed because a newer one replaced them under a one-at-a-time ontology rule", _GraphSuperseded);
+            AppendCounterFamily(sb, "pneuma_audit_records_sealed_total", "Audit records sealed into the tamper-evident hash chain", _AuditSealed);
+            AppendCounterFamily(sb, "pneuma_audit_chain_verifications_total", "Audit chain verifications by result", _AuditChainVerifications);
+            AppendCounterFamily(sb, "pneuma_provenance_verifications_total", "Ingested sources re-hashed against their recorded SHA-256, by status", _ProvenanceVerifications);
+            AppendCounterFamily(sb, "pneuma_lease_acquisitions_total", "Database lease acquisition attempts by lease and result", _LeaseAcquisitions);
             AppendCounterFamily(sb, "pneuma_ingestion_rechunk_total", "Chunks re-chunked at a smaller size after the embedding model rejected them as too long, by scale", _IngestionRechunk);
             AppendCounterFamily(sb, "pneuma_model_retries_total", "Model-endpoint requests retried after a transient failure, by runner and status", _ModelRetries);
             AppendHistogramFamily(sb, "pneuma_model_limiter_wait_seconds", "Time a model request waited for a free slot on its endpoint, by runner", _ModelLimiterWait);

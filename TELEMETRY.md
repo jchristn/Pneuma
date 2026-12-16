@@ -65,7 +65,7 @@ stay bounded.
 
 ### Ontologies
 
-See [`ONTOLOGY.md`](ONTOLOGY.md).
+See [`docs/ONTOLOGY.md`](docs/ONTOLOGY.md).
 
 - `pneuma_classification_cache_total{outcome}`: classification cache lookups during ingestion (`hit`, `miss`). A
   falling hit rate on re-ingestion means prompts, the pinned version, the model, or the temperature changed.
@@ -96,6 +96,21 @@ See [`ONTOLOGY.md`](ONTOLOGY.md).
 - `pneuma_integration_requests_total{service,operation,outcome}` — outbound calls to RecallDB,
   LiteGraph, DocumentAtom, PolyPrompt (embeddings/completions/summarization), by outcome (ok/error).
 - `pneuma_integration_request_duration_seconds{service,operation}` — per-integration latency histogram.
+
+### Graph curation & provenance
+- `pneuma_graph_edits_total{operation,kind}` — hand edits of the knowledge graph by operation (`Create`, `Update`,
+  `Delete`, `Revert`) and element kind (`Node`, `Edge`).
+- `pneuma_graph_suppressed_candidates_total{kind}` — nodes and relationships ingestion skipped because a curator
+  deleted them with suppression.
+- `pneuma_graph_relationships_superseded_total` — relationships ingestion closed (set `validTo`) because a newer dated
+  relationship replaced them under a `OneAtATime` ontology rule.
+- `pneuma_provenance_verifications_total{status}` — sources checked by source verification, by result (`Match`,
+  `Mismatch`, `MissingBlob`, `MissingNode`, `NotRecorded`). Any `Mismatch` deserves a look.
+- `pneuma_audit_records_sealed_total` — audit records sealed into the hash chain. It rises steadily on exactly one
+  replica (the lease holder); if it stops while audit records are still written, the sealer is not running anywhere.
+- `pneuma_audit_chain_verifications_total{result}` — audit chain walks by result (`valid`, `broken`).
+- `pneuma_lease_acquisitions_total{lease,result}` — attempts to take or renew a database lease (`audit-chain-sealer`,
+  `schema-migrations`) by result (`acquired`, `busy` when another replica holds it).
 
 ### Authorization / uptime
 - `pneuma_authz_decisions_total{result}` — permit/deny decisions.

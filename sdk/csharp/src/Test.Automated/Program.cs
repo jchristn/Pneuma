@@ -2,6 +2,7 @@ namespace Test.Automated
 {
     using System;
     using System.Collections.Generic;
+    using System.Net;
     using System.Net.Http;
     using System.Text;
     using System.Threading;
@@ -15,7 +16,7 @@ namespace Test.Automated
     /// <summary>
     /// Automated smoke test that exercises the Pneuma C# SDK against a running server.
     /// Prints PASS/FAIL per step and exits non-zero on failure. If the server is unreachable,
-    /// every step is reported SKIPPED and the process exits zero.
+    /// every live step is reported SKIPPED. Offline request-building steps always run against an in-memory handler.
     /// </summary>
     public static class Program
     {
@@ -39,11 +40,13 @@ namespace Test.Automated
             Console.WriteLine("Target: " + BaseUrl);
             Console.WriteLine(new string('-', 60));
 
+            await RunOfflineStepsAsync().ConfigureAwait(false);
+
             using PneumaClient client = new PneumaClient(BaseUrl);
 
             if (!await IsServerReachableAsync(client).ConfigureAwait(false))
             {
-                Console.WriteLine("Server is unreachable. Skipping all steps.");
+                Console.WriteLine("Server is unreachable. Skipping live steps.");
                 Skip("Health");
                 Skip("Login");
                 Skip("List tenants");
@@ -58,8 +61,12 @@ namespace Test.Automated
                 Skip("Upload settings");
                 Skip("Upload file");
                 Skip("List jobs");
+                Skip("Health live and ready");
+                Skip("Graph curation");
+                Skip("Provenance verify");
+                Skip("Audit verify");
                 Summarize();
-                return 0;
+                return _Failed == 0 ? 0 : 1;
             }
 
             await Step("Health", async () =>
@@ -228,8 +235,223 @@ namespace Test.Automated
                 Console.WriteLine("       count=" + jobs.Objects.Count + " total=" + jobs.TotalRecords);
             }).ConfigureAwait(false);
 
+            await Step("Health live and ready", async () =>
+            {
+                HealthStatusResponse live = await client.GetHealthLiveAsync().ConfigureAwait(false);
+                if (live.Status != "live") throw new Exception("Unexpected live status " + live.Status);
+                HealthStatusResponse ready = await client.GetHealthReadyAsync().ConfigureAwait(false);
+                Console.WriteLine("       live=" + live.Status + " ready=" + ready.Status + " (" + ready.StatusCode + ")");
+            }).ConfigureAwait(false);
+
+            await Step("Graph curation", async () =>
+            {
+                if (string.IsNullOrEmpty(createdSubjectId)) throw new Exception("No subject id from prior step.");
+                GraphNode node = await client.CreateGraphNodeAsync(new GraphNodeCreateRequest
+                {
+                    SubjectId = createdSubjectId!,
+                    NodeType = "Person",
+                    Name = "SDK Curated " + stamp,
+                    Reason = "SDK smoke test"
+                }).ConfigureAwait(false);
+                EnumerationResult<GraphNode> found = await client.ListSubjectGraphNodesAsync(createdSubjectId!, q: "SDK Curated").ConfigureAwait(false);
+                if (!found.Objects.Exists(n => n.Id == node.Id)) throw new Exception("The created node should be listed.");
+                GraphNode updated = await client.UpdateGraphNodeAsync(node.Id, new GraphNodeUpdateRequest { Content = "Edited by the SDK.", Reason = "Add content" }).ConfigureAwait(false);
+                if (updated.Content != "Edited by the SDK.") throw new Exception("The update did not persist.");
+                EnumerationResult<GraphEdit> edits = await client.ListGraphEditsAsync(createdSubjectId!, node.Id).ConfigureAwait(false);
+                if (edits.Objects.Count < 2) throw new Exception("Expected create and update edits.");
+                GraphEdit revert = await client.RevertGraphEditAsync(edits.Objects[0].Id, "Undo").ConfigureAwait(false);
+                if (revert.RevertsEditId != edits.Objects[0].Id) throw new Exception("The revert should reference the reverted edit.");
+                GraphEdit deleted = await client.DeleteGraphNodeAsync(node.Id, true, "SDK cleanup").ConfigureAwait(false);
+                if (deleted.Operation != GraphEditOperationEnum.Delete) throw new Exception("Expected a delete edit.");
+                EnumerationResult<GraphSuppression> suppressions = await client.ListGraphSuppressionsAsync(createdSubjectId!).ConfigureAwait(false);
+                GraphSuppression? suppression = suppressions.Objects.Find(x => x.EditId == deleted.Id);
+                if (suppression == null) throw new Exception("The delete should have recorded a suppression.");
+                await client.DeleteGraphSuppressionAsync(suppression.Id).ConfigureAwait(false);
+                Console.WriteLine("       node=" + node.Id + " edits=" + edits.Objects.Count + " suppression lifted");
+            }).ConfigureAwait(false);
+
+            await Step("Provenance verify", async () =>
+            {
+                if (string.IsNullOrEmpty(createdSubjectId)) throw new Exception("No subject id from prior step.");
+                ProvenanceVerifyResult result = await client.VerifySubjectProvenanceAsync(createdSubjectId!).ConfigureAwait(false);
+                if (result.SubjectId != createdSubjectId) throw new Exception("Wrong subject verified.");
+                Console.WriteLine("       checked=" + result.Checked + " matched=" + result.Matched + " mismatched=" + result.Mismatched);
+            }).ConfigureAwait(false);
+
+            await Step("Audit verify", async () =>
+            {
+                AuditVerifyResult result = await client.VerifyAuditChainAsync().ConfigureAwait(false);
+                if (!result.Valid) throw new Exception("The audit chain is broken at " + result.BrokenAtSequence + ": " + result.Reason);
+                Console.WriteLine("       checked=" + result.Checked + " unsealed=" + result.UnsealedCount);
+            }).ConfigureAwait(false);
+
             Summarize();
             return _Failed == 0 ? 0 : 1;
+        }
+
+        private static async Task RunOfflineStepsAsync()
+        {
+            RecordingHandler handler = new RecordingHandler();
+            using (HttpClient http = new HttpClient(handler))
+            {
+                using (PneumaClient client = new PneumaClient("http://localhost:8080", http, "tok"))
+                {
+                    await Step("Offline: list subject graph nodes builds the query", async () =>
+                    {
+                        handler.ResponseBody = "{\"success\":true,\"maxResults\":25,\"skip\":0,\"totalRecords\":1,\"recordsRemaining\":0,\"endOfResults\":true,\"objects\":[{\"id\":\"n1\",\"nodeType\":\"Person\",\"name\":\"Ada Lovelace\",\"labels\":[],\"tags\":{}}]}";
+                        EnumerationResult<GraphNode> page = await client.ListSubjectGraphNodesAsync("sub 1", "Person", "ada", true, new EnumerationQuery { MaxResults = 25, Skip = 0 }).ConfigureAwait(false);
+                        Expect(handler.Last.Method == "GET", "method");
+                        Expect(handler.Last.PathAndQuery == "/v1.0/subjects/sub%201/graph/nodes?type=Person&q=ada&includeSystem=true&maxResults=25&skip=0", "path " + handler.Last.PathAndQuery);
+                        Expect(page.Objects.Count == 1 && page.Objects[0].Name == "Ada Lovelace", "node deserialized");
+                    }).ConfigureAwait(false);
+
+                    await Step("Offline: graph explorer reads", async () =>
+                    {
+                        handler.ResponseBody = "{\"subjectId\":\"sub_1\",\"nodeTypes\":[{\"type\":\"Person\",\"count\":3}],\"truncated\":false}";
+                        SubjectGraphTypes types = await client.GetSubjectGraphTypesAsync("sub_1").ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/subjects/sub_1/graph/types", "types path");
+                        Expect(types.NodeTypes[0].Count == 3, "types deserialized");
+
+                        handler.ResponseBody = "{\"nodes\":[{\"id\":\"n1\"}],\"edges\":[{\"id\":\"e1\",\"fromNodeId\":\"n1\",\"toNodeId\":\"n2\",\"edgeType\":\"KNOWS\"}]}";
+                        GraphSubgraph subgraph = await client.GetGraphSubgraphAsync("n1", 2, 50, 100).ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/graph/nodes/n1/subgraph?depth=2&maxNodes=50&maxEdges=100", "subgraph path " + handler.Last.PathAndQuery);
+                        Expect(subgraph.Edges[0].EdgeType == "KNOWS", "subgraph deserialized");
+
+                        handler.ResponseBody = "{\"found\":true,\"nodes\":[{\"id\":\"n1\"},{\"id\":\"n2\"}],\"edges\":[{\"id\":\"e1\"}],\"visited\":7}";
+                        GraphPathResult path = await client.FindGraphPathAsync("n1", "n2").ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/graph/path?from=n1&to=n2&maxDepth=4", "path query " + handler.Last.PathAndQuery);
+                        Expect(path.Found && path.Visited == 7 && path.Nodes.Count == 2, "path deserialized");
+
+                        handler.ResponseBody = "{\"nodes\":[],\"edges\":[]}";
+                        await client.GetGraphSubgraphAsync("n1", 1, 100, 300, "1925").ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/graph/nodes/n1/subgraph?depth=1&maxNodes=100&maxEdges=300&asOf=1925", "subgraph asOf " + handler.Last.PathAndQuery);
+                        handler.ResponseBody = "{\"found\":false,\"nodes\":[],\"edges\":[],\"visited\":1}";
+                        await client.FindGraphPathAsync("n1", "n2", 4, "1939-06").ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/graph/path?from=n1&to=n2&maxDepth=4&asOf=1939-06", "path asOf " + handler.Last.PathAndQuery);
+                        handler.ResponseBody = "[{\"id\":\"e1\",\"edgeType\":\"HEADED_BY\",\"tags\":{\"validFrom\":\"1914\",\"validTo\":\"1939\"}}]";
+                        List<GraphEdge> dated = await client.GetGraphEdgesAsync("n1", "1925").ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/graph/nodes/n1/edges?asOf=1925", "edges asOf " + handler.Last.PathAndQuery);
+                        Expect(dated[0].Tags["validTo"] == "1939", "edge valid time deserialized");
+
+                        handler.ResponseBody = "{\"nodeId\":\"n1\",\"curated\":true,\"sources\":[{\"nodeId\":\"s1\",\"name\":\"Bio\",\"url\":\"https://example.com\",\"linkId\":\"lnk_1\",\"jobId\":\"job_1\",\"sha256\":\"ab\"}],\"excerpts\":[{\"nodeId\":\"c1\",\"sourceNodeId\":\"s1\",\"text\":\"Ada wrote\"}]}";
+                        GraphNodeProvenance provenance = await client.GetGraphNodeProvenanceAsync("n1").ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/graph/nodes/n1/provenance", "provenance path");
+                        Expect(provenance.Curated && provenance.Sources[0].Sha256 == "ab" && provenance.Excerpts[0].Text == "Ada wrote", "provenance deserialized");
+                    }).ConfigureAwait(false);
+
+                    await Step("Offline: graph curation requests serialize camelCase and omit nulls", async () =>
+                    {
+                        handler.ResponseBody = "{\"id\":\"n1\",\"nodeType\":\"Person\",\"name\":\"Ada\"}";
+                        await client.CreateGraphNodeAsync(new GraphNodeCreateRequest { SubjectId = "sub_1", NodeType = "Person", Name = "Ada", Reason = "missing" }).ConfigureAwait(false);
+                        Expect(handler.Last.Method == "POST" && handler.Last.PathAndQuery == "/v1.0/graph/nodes", "create node route");
+                        Expect(handler.Last.Body == "{\"subjectId\":\"sub_1\",\"nodeType\":\"Person\",\"name\":\"Ada\",\"reason\":\"missing\"}", "create node body " + handler.Last.Body);
+
+                        await client.UpdateGraphNodeAsync("n1", new GraphNodeUpdateRequest { Name = "Ada Lovelace", Reason = "full name" }).ConfigureAwait(false);
+                        Expect(handler.Last.Method == "PUT" && handler.Last.PathAndQuery == "/v1.0/graph/nodes/n1", "update node route");
+                        Expect(handler.Last.Body == "{\"name\":\"Ada Lovelace\",\"reason\":\"full name\"}", "update node body " + handler.Last.Body);
+
+                        handler.ResponseBody = "{\"id\":\"e1\",\"edgeType\":\"KNOWS\",\"fromNodeId\":\"n1\",\"toNodeId\":\"n2\"}";
+                        GraphEdgeCreateRequest edgeRequest = new GraphEdgeCreateRequest { FromNodeId = "n1", ToNodeId = "n2", EdgeType = "KNOWS", Confidence = 1.5 };
+                        Expect(edgeRequest.Confidence == 1.0, "confidence clamps to 1");
+                        await client.CreateGraphEdgeAsync(edgeRequest).ConfigureAwait(false);
+                        Expect(handler.Last.Body == "{\"fromNodeId\":\"n1\",\"toNodeId\":\"n2\",\"edgeType\":\"KNOWS\",\"confidence\":1}", "create edge body " + handler.Last.Body);
+
+                        await client.UpdateGraphEdgeAsync("e1", new GraphEdgeUpdateRequest { EdgeType = "MENTORED" }).ConfigureAwait(false);
+                        Expect(handler.Last.Method == "PUT" && handler.Last.PathAndQuery == "/v1.0/graph/edges/e1" && handler.Last.Body == "{\"edgeType\":\"MENTORED\"}", "update edge");
+
+                        handler.ResponseBody = "{\"id\":\"gedit_1\",\"tenantId\":\"ten_1\",\"subjectId\":\"sub_1\",\"entityKind\":\"Node\",\"entityId\":\"n1\",\"operation\":\"Delete\",\"beforeJson\":\"{}\",\"afterJson\":null,\"reason\":\"dup\",\"createdUtc\":\"2026-12-01T00:00:00Z\"}";
+                        GraphEdit deleted = await client.DeleteGraphNodeAsync("n1", true, "dup node").ConfigureAwait(false);
+                        Expect(handler.Last.Method == "DELETE" && handler.Last.PathAndQuery == "/v1.0/graph/nodes/n1?suppress=true&reason=dup%20node", "delete node " + handler.Last.PathAndQuery);
+                        Expect(deleted.Operation == GraphEditOperationEnum.Delete && deleted.EntityKind == GraphEntityKindEnum.Node, "edit enums deserialized");
+
+                        await client.DeleteGraphEdgeAsync("e1").ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/graph/edges/e1?suppress=true", "delete edge " + handler.Last.PathAndQuery);
+                    }).ConfigureAwait(false);
+
+                    await Step("Offline: graph edits and suppressions", async () =>
+                    {
+                        handler.ResponseBody = "{\"objects\":[{\"id\":\"gedit_1\",\"entityKind\":\"Edge\",\"operation\":\"Update\"}]}";
+                        EnumerationResult<GraphEdit> edits = await client.ListGraphEditsAsync("sub_1", "e1", new EnumerationQuery { MaxResults = 10 }).ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/subjects/sub_1/graph/edits?entityId=e1&maxResults=10", "edits path " + handler.Last.PathAndQuery);
+                        Expect(edits.Objects[0].EntityKind == GraphEntityKindEnum.Edge, "edits deserialized");
+
+                        handler.ResponseBody = "{\"id\":\"gedit_1\"}";
+                        await client.GetGraphEditAsync("gedit_1").ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/graph/edits/gedit_1", "get edit path");
+
+                        handler.ResponseBody = "{\"id\":\"gedit_2\",\"revertsEditId\":\"gedit_1\"}";
+                        GraphEdit revert = await client.RevertGraphEditAsync("gedit_1", "mistake").ConfigureAwait(false);
+                        Expect(handler.Last.Method == "POST" && handler.Last.PathAndQuery == "/v1.0/graph/edits/gedit_1/revert" && handler.Last.Body == "{\"reason\":\"mistake\"}", "revert request");
+                        Expect(revert.RevertsEditId == "gedit_1", "revert deserialized");
+
+                        handler.ResponseBody = "{\"objects\":[{\"id\":\"gsup_1\",\"entityKind\":\"Node\",\"nodeType\":\"Person\",\"canonicalName\":\"ada\"}]}";
+                        EnumerationResult<GraphSuppression> suppressions = await client.ListGraphSuppressionsAsync("sub_1").ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/subjects/sub_1/graph/suppressions", "suppressions path");
+                        Expect(suppressions.Objects[0].CanonicalName == "ada", "suppressions deserialized");
+
+                        handler.ResponseStatus = HttpStatusCode.NoContent;
+                        handler.ResponseBody = "";
+                        await client.DeleteGraphSuppressionAsync("gsup_1").ConfigureAwait(false);
+                        Expect(handler.Last.Method == "DELETE" && handler.Last.PathAndQuery == "/v1.0/graph/suppressions/gsup_1", "delete suppression");
+                        handler.ResponseStatus = HttpStatusCode.OK;
+                    }).ConfigureAwait(false);
+
+                    await Step("Offline: revert conflict surfaces as PneumaException 409", async () =>
+                    {
+                        handler.ResponseStatus = HttpStatusCode.Conflict;
+                        handler.ResponseBody = "{\"error\":\"Conflict\",\"message\":\"The edit was already reverted.\"}";
+                        try
+                        {
+                            await client.RevertGraphEditAsync("gedit_1").ConfigureAwait(false);
+                            throw new Exception("A 409 should throw.");
+                        }
+                        catch (PneumaException ex)
+                        {
+                            Expect(ex.StatusCode == 409, "status 409");
+                        }
+                        finally
+                        {
+                            handler.ResponseStatus = HttpStatusCode.OK;
+                        }
+                    }).ConfigureAwait(false);
+
+                    await Step("Offline: provenance and audit verification", async () =>
+                    {
+                        handler.ResponseBody = "{\"subjectId\":\"sub_1\",\"checked\":2,\"matched\":1,\"mismatched\":1,\"missing\":0,\"notRecorded\":0,\"skip\":0,\"maxResults\":20,\"endOfResults\":true,\"results\":[{\"jobId\":\"job_1\",\"status\":\"Match\"},{\"jobId\":\"job_2\",\"status\":\"MissingBlob\"}]}";
+                        ProvenanceVerifyResult verify = await client.VerifySubjectProvenanceAsync("sub_1", 0, 20).ConfigureAwait(false);
+                        Expect(handler.Last.Method == "POST" && handler.Last.PathAndQuery == "/v1.0/subjects/sub_1/provenance/verify?skip=0&maxResults=20", "verify path " + handler.Last.PathAndQuery);
+                        Expect(verify.Results[1].Status == ProvenanceStatusEnum.MissingBlob && verify.Mismatched == 1, "verify deserialized");
+
+                        handler.ResponseBody = "{\"valid\":false,\"checked\":42,\"firstSequence\":1,\"lastSequence\":42,\"anchorHash\":\"ff\",\"brokenAtSequence\":17,\"reason\":\"Hash mismatch.\",\"unsealedCount\":3}";
+                        AuditVerifyResult audit = await client.VerifyAuditChainAsync(1, 500).ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/audit/verify?fromSequence=1&maxRecords=500", "audit path " + handler.Last.PathAndQuery);
+                        Expect(!audit.Valid && audit.BrokenAtSequence == 17 && audit.UnsealedCount == 3, "audit deserialized");
+
+                        handler.ResponseBody = "{\"objects\":[{\"id\":\"aud_1\",\"eventType\":\"AuthorizationDenied\",\"sequence\":5,\"previousHash\":\"aa\",\"hash\":\"bb\",\"sealedUtc\":\"2026-12-01T00:00:00Z\"}]}";
+                        EnumerationResult<AuditRecord> records = await client.ListAuditAsync().ConfigureAwait(false);
+                        Expect(records.Objects[0].Sequence == 5 && records.Objects[0].Hash == "bb" && records.Objects[0].SealedUtc.HasValue, "audit chain fields deserialized");
+                    }).ConfigureAwait(false);
+
+                    await Step("Offline: health live and ready", async () =>
+                    {
+                        handler.ResponseBody = "{\"status\":\"live\"}";
+                        HealthStatusResponse live = await client.GetHealthLiveAsync().ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/api/health/live" && live.Status == "live", "live");
+
+                        handler.ResponseStatus = HttpStatusCode.ServiceUnavailable;
+                        handler.ResponseBody = "{\"status\":\"starting\",\"reason\":\"Migrations running.\"}";
+                        HealthStatusResponse ready = await client.GetHealthReadyAsync().ConfigureAwait(false);
+                        Expect(handler.Last.PathAndQuery == "/v1.0/api/health/ready", "ready path");
+                        Expect(ready.StatusCode == 503 && ready.Status == "starting" && ready.Reason == "Migrations running.", "503 returned, not thrown");
+                        handler.ResponseStatus = HttpStatusCode.OK;
+                    }).ConfigureAwait(false);
+                }
+            }
+        }
+
+        private static void Expect(bool condition, string what)
+        {
+            if (!condition) throw new Exception("Expectation failed: " + what);
         }
 
         private static async Task<bool> IsServerReachableAsync(PneumaClient client)

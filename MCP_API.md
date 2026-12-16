@@ -88,7 +88,7 @@ The current tool set is small and growing; `pneuma_capabilities` and `tools/list
 | `pneuma_get_crawl_operation` | One operation by `id` with its counts, status, and error. | CrawlOperation / Read |
 | `pneuma_search` | Full-text search the corpus (RecallDB) against the resolved default collection; bounded, ranked node summaries (a top-N query, not an enumeration). Accepts an optional `metadataFilter` to scope retrieval to specific labels/tags. | GraphNode / Read |
 | `pneuma_get_node` | Fetch one full knowledge-graph node by id. | GraphNode / Read |
-| `pneuma_get_neighbors` | Fetch a node's adjacent nodes as a bounded set of summaries. | GraphNode / Read |
+| `pneuma_get_neighbors` | Fetch a node's adjacent nodes as a bounded set of summaries (`asOf?` keeps neighbors joined by a relationship valid then). | GraphNode / Read |
 | `pneuma_query` | Ask a grounded question; returns a cited answer, supporting sources, and an `insufficientSupport` flag. Accepts an optional `metadataFilter` to scope retrieval to specific labels/tags. | GraphNode / Read |
 | `pneuma_get_history_turn` | Fetch one chat turn with its feedback, tool-call trace, and per-stage performance telemetry (`id` required). | Subject / Read |
 | `pneuma_enumerate_threads` | Enumerate conversation thread summaries (paged; `EnumerationResult` out), optional `subjectId`. Use `pneuma_get_thread` for a thread's full turns. | Subject / Read |
@@ -111,13 +111,29 @@ The current tool set is small and growing; `pneuma_capabilities` and `tools/list
 | `pneuma_request_history_summary` | Summarize request history over an optional filter (`tenantId?`, `method?`, `pathContains?`, `statusCode?`): totals, status-code breakdown, latency. | System administrator only |
 | `pneuma_get_settings` | Return the server settings with every secret field redacted. | System administrator only |
 | `pneuma_enumerate_model_runner_health` | Enumerate model-endpoint health summaries (embedding + completion; paged; `EnumerationResult` out). | ModelRunner / Read |
-| `pneuma_enumerate_ontologies` | Enumerate the tenant's governed ontologies (paged; `EnumerationResult` out), each with its versions (id, number, status). See [`ONTOLOGY.md`](ONTOLOGY.md). | Ontology / Read |
+| `pneuma_enumerate_ontologies` | Enumerate the tenant's governed ontologies (paged; `EnumerationResult` out), each with its versions (id, number, status). See [`docs/ONTOLOGY.md`](docs/ONTOLOGY.md). | Ontology / Read |
 | `pneuma_get_ontology_version` | Fetch one ontology version: node and edge types, constraint rules and their actions, taxonomy concepts, and a draft's approval problems (`id` required). | Ontology / Read |
 | `pneuma_get_subject_ontology` | Show how a subject classifies (`subjectId` required): the pinned version or the prompt definition, the exact definition text the classifier sees, temperature, cache setting and entries, and quarantined count. | Subject / Read |
 | `pneuma_enumerate_ontology_violations` | Enumerate a subject's ontology rule violations (paged; `EnumerationResult` out; `subjectId` required; `status?` Recorded, Quarantined, Released, or Dismissed). | Subject / Read |
 | `pneuma_start_ontology_operation` | Queue `Validate`, `Retag`, or `DriftCheck` on a subject (`subjectId`, `kind` required; `sampleSize?` for a drift check). Returns the queued operation; poll `pneuma_get_ontology_operation`. | Subject / Update |
 | `pneuma_get_ontology_operation` | Fetch one ontology operation with its progress, findings, and items (`id` required). | Subject / Read |
 | `pneuma_get_model_runner_health` | Fetch the health of one model endpoint by id (uptime, latency, last status; `id` required). | ModelRunner / Read |
+| `pneuma_graph_search_nodes` | Page a subject's graph nodes (`subjectId` required; `type?`, `q?`, `includeSystem?`, `skip?`, `maxResults?` default 25). System nodes are hidden unless `includeSystem`. | GraphNode / Read on the subject |
+| `pneuma_graph_subgraph` | The neighborhood of a node (`nodeId` required; `depth?` 1–3, `maxNodes?` default 50, `maxEdges?` default 150, `asOf?` a date that keeps only relationships valid then), kept to the node's subject. | GraphNode / Read on the subject |
+| `pneuma_graph_path` | Shortest path between two nodes of one subject, ignoring direction (`fromNodeId`, `toNodeId` required; `maxDepth?` default 4; `asOf?` follows only relationships valid then). | GraphNode / Read on the subject |
+| `pneuma_graph_node_provenance` | The sources and passages behind a node (`nodeId` required). Use it to check a fact before changing it. | GraphNode / Read on the subject |
+| `pneuma_graph_create_node` | Add a curated node (`subjectId`, `nodeType`, `name` required; `canonicalName?`, `content?`, `labels?`, `tags?`, `reason?`). | GraphNode / Write on the subject |
+| `pneuma_graph_update_node` | Change a node; omitted fields keep their value (`nodeId` required; `nodeType?`, `name?`, `canonicalName?`, `content?`, `labels?`, `tags?`, `reason?`). | GraphNode / Write on the subject |
+| `pneuma_graph_delete_node` | Delete a node and its edges (`nodeId` required; `suppress?` default true keeps ingestion from re-creating it; `reason?`). Returns the delete edit. | GraphNode / Delete on the subject |
+| `pneuma_graph_create_edge` | Add a curated relationship between two nodes of one subject (`fromNodeId`, `toNodeId`, `edgeType` required; `confidence?`, `validFrom?`, `validTo?`, `tags?`, `reason?`). | GraphNode / Write on the subject |
+| `pneuma_graph_update_edge` | Change a relationship's type, confidence, valid period (`validFrom?`, `validTo?`; an empty string clears), or tags (`edgeId` required). | GraphNode / Write on the subject |
+| `pneuma_graph_delete_edge` | Delete a relationship (`edgeId` required; `suppress?` default true; `reason?`). | GraphNode / Delete on the subject |
+| `pneuma_graph_list_edits` | Page a subject's graph edits newest first, with before and after state (`subjectId` required; `entityId?`, `skip?`, `maxResults?`). | GraphNode / Read on the subject |
+| `pneuma_graph_revert_edit` | Revert the latest edit of an element (`editId` required; `reason?`). | GraphNode / Write on the subject |
+| `pneuma_verify_sources` | Re-hash a page of a subject's ingested sources against the SHA-256 recorded at ingestion (`subjectId` required; `skip?`, `maxResults?` default 50). | Subject / Read on the subject |
+| `pneuma_verify_audit_chain` | Walk the audit hash chain and report the first broken record (`fromSequence?`, `maxRecords?` default 10000). | System administrators |
+
+The graph tools authorize per subject once the element's subject is known (the subject of a node is its `subjectId` tag; of an edge, its source node's), exactly like the REST routes, so a role assigned for one subject works here too. Rule violations come back as JSON-RPC errors: `-32602` bad input (for example a reserved tag or a system node type), `-32004` not found, `-32009` conflict (a duplicate, a system element, or an edit that was already reverted or superseded), `-32000` not permitted; the message starts with the REST error code (`Duplicate: ...`). See [REST_API.md](REST_API.md#graph-explorer-and-editor) for the rules.
 
 Further tools (ingest a link) follow the same contract as they land. The grounded-answer logic is shared with the REST `/v1.0/query` endpoint, so the two surfaces cannot drift.
 

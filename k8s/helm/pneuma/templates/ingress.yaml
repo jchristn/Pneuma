@@ -1,0 +1,43 @@
+{{- if .Values.ingress.enabled }}
+{{- $hosts := list -}}
+{{- if .Values.ingress.hosts.api -}}
+{{- $hosts = append $hosts (dict "host" .Values.ingress.hosts.api "component" "server" "port" .Values.server.service.port) -}}
+{{- end -}}
+{{- range $key := list "admin" "subject" "user" -}}
+{{- $host := index $.Values.ingress.hosts $key -}}
+{{- if and $host (index $.Values.dashboards $key).enabled -}}
+{{- $hosts = append $hosts (dict "host" $host "component" (printf "%s-ui" $key) "port" $.Values.dashboards.service.port) -}}
+{{- end -}}
+{{- end -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "pneuma.fullname" . }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" "ingress") | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $h := $hosts }}
+    - host: {{ $h.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "pneuma.componentName" (dict "root" $ "component" $h.component) }}
+                port:
+                  number: {{ $h.port }}
+    {{- end }}
+{{- end }}

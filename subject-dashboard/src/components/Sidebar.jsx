@@ -34,6 +34,11 @@ function Sidebar() {
           id: 'ontologies',
           label: t('nav.ontologies'),
           icon: icon(<><circle cx="12" cy="5" r="2" /><circle cx="5" cy="19" r="2" /><circle cx="19" cy="19" r="2" /><path d="M12 7v4" /><path d="M12 11 6.5 17.5" /><path d="M12 11l5.5 6.5" /></>)
+        },
+        {
+          id: 'graph',
+          label: t('nav.graph'),
+          icon: icon(<><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="8" r="2.5" /><circle cx="9" cy="18" r="2.5" /><path d="M8.3 7.1l7.4.8" /><path d="M7 8.3l1.4 7.3" /><path d="M16.4 10l-5.7 6.3" /></>)
         }
       ]
     },

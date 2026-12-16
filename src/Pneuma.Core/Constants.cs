@@ -124,6 +124,12 @@ namespace Pneuma.Core
         /// <summary>Subject starter question identifier prefix.</summary>
         public const string SubjectQuestionPrefix = "sq_";
 
+        /// <summary>Graph edit record identifier prefix.</summary>
+        public const string GraphEditPrefix = "gedit_";
+
+        /// <summary>Graph suppression identifier prefix.</summary>
+        public const string GraphSuppressionPrefix = "gsup_";
+
         #endregion
 
         #region General

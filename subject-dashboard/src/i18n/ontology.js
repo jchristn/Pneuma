@@ -115,18 +115,20 @@ export const ontologyEn = {
   typeDescription: 'Description',
   noTypes: 'None declared.',
   addType: 'Add type',
-  rulesHint: 'Rules check every classified element during ingestion and in Validate operations. Warn records a violation, Drop leaves the element out, Quarantine holds it for review, and Reverse (endpoint rules only) flips an edge whose endpoints are backwards.',
+  rulesHint: 'Rules check every classified element during ingestion and in Validate operations. Warn records a violation, Drop leaves the element out, Quarantine holds it for review, and Reverse (endpoint rules only) flips an edge whose endpoints are backwards. One-at-a-time rules take no action: a newer dated relationship closes the older one.',
   noRules: 'No rules.',
   addRule: 'Add rule',
   rule: {
     type: 'Rule', match: 'Applies to', action: 'Action',
     nodeType: 'Node type', edgeType: 'Edge type', fromNodeType: 'From type', toNodeType: 'To type',
-    field: 'Field', pattern: 'Regular expression', maxCount: 'Maximum', minConfidence: 'Minimum confidence'
+    field: 'Field', pattern: 'Regular expression', maxCount: 'Maximum', minConfidence: 'Minimum confidence',
+    noAction: 'None', noActionTip: 'This rule takes no action: a newer dated relationship closes the older one.'
   },
-  ruleType: { EdgeEndpoints: 'Edge endpoints', MaxOutgoing: 'Max outgoing edges', RequiredField: 'Required field', NamePattern: 'Name pattern', MinConfidence: 'Minimum confidence' },
+  ruleType: { EdgeEndpoints: 'Edge endpoints', MaxOutgoing: 'Max outgoing edges', OneAtATime: 'One at a time', RequiredField: 'Required field', NamePattern: 'Name pattern', MinConfidence: 'Minimum confidence' },
   ruleTypeTip: {
     EdgeEndpoints: 'An edge type may only connect these node types.',
-    MaxOutgoing: 'A node type may have at most this many outgoing edges of a type.',
+    MaxOutgoing: 'A node type may have at most this many outgoing edges of a type at a time (relationships whose valid periods do not overlap are counted separately).',
+    OneAtATime: 'A node has one current relationship of this edge type at a time; a newer dated one closes the older. The node type is optional.',
     RequiredField: 'A node type must carry this field.',
     NamePattern: 'A node type’s names must match this regular expression.',
     MinConfidence: 'Elements below this model confidence are acted on.'

@@ -8,4 +8,4 @@ from .client import PneumaClient, PneumaError
 
 __all__ = ["PneumaClient", "PneumaError"]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

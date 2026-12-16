@@ -3,7 +3,7 @@ setlocal
 
 if "%~1"=="" (
     echo Usage: build-subject-ui.bat ^<tag^>
-    echo Example: build-subject-ui.bat v0.1.0
+    echo Example: build-subject-ui.bat v0.2.0
     exit /b 1
 )
 

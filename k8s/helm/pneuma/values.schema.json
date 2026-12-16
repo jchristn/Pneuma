@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Pneuma chart values",
+  "type": "object",
+  "definitions": {
+    "image": {
+      "type": "object",
+      "required": ["repository"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "persistence": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "size": { "type": "string" },
+        "storageClass": { "type": "string" },
+        "accessMode": { "type": "string", "enum": ["ReadWriteOnce", "ReadWriteMany", "ReadWriteOncePod", "ReadOnlyMany"] },
+        "existingClaim": { "type": "string" }
+      }
+    },
+    "serviceType": { "type": "string", "enum": ["ClusterIP", "NodePort", "LoadBalancer"] }
+  },
+  "properties": {
+    "secrets": {
+      "type": "object",
+      "properties": {
+        "adminApiKeys": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1 },
+        "liteGraphEncryptionKey": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" },
+        "liteGraphEncryptionIv": { "type": "string", "pattern": "^[0-9a-fA-F]{32}$" }
+      }
+    },
+    "server": {
+      "type": "object",
+      "properties": {
+        "replicaCount": { "type": "integer", "minimum": 0 },
+        "image": { "$ref": "#/definitions/image" },
+        "existingConfigSecret": { "type": "string" },
+        "service": {
+          "type": "object",
+          "properties": {
+            "type": { "$ref": "#/definitions/serviceType" },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "nodePort": { "type": ["integer", "null"] }
+          }
+        },
+        "persistence": {
+          "type": "object",
+          "properties": {
+            "blobs": { "$ref": "#/definitions/persistence" },
+            "logs": { "$ref": "#/definitions/persistence" }
+          }
+        },
+        "config": {
+          "type": "object",
+          "properties": {
+            "database": {
+              "type": "object",
+              "properties": {
+                "type": { "type": "string", "enum": ["Sqlite", "Postgresql", "Mysql", "SqlServer"] }
+              }
+            },
+            "integrations": {
+              "type": "object",
+              "properties": {
+                "blob": {
+                  "type": "object",
+                  "properties": {
+                    "provider": { "type": "string", "enum": ["S3", "Disk"] }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "postgres": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "image": { "$ref": "#/definitions/image" },
+        "persistence": { "$ref": "#/definitions/persistence" }
+      }
+    },
+    "externalDatabase": {
+      "type": "object",
+      "properties": {
+        "host": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "username": { "type": "string" },
+        "password": { "type": "string" }
+      }
+    },
+    "litegraph": { "type": "object", "properties": { "image": { "$ref": "#/definitions/image" }, "persistence": { "$ref": "#/definitions/persistence" } } },
+    "documentatom": { "type": "object", "properties": { "image": { "$ref": "#/definitions/image" } } },
+    "recalldb": { "type": "object", "properties": { "image": { "$ref": "#/definitions/image" } } },
+    "less3": { "type": "object", "properties": { "enabled": { "type": "boolean" }, "image": { "$ref": "#/definitions/image" }, "persistence": { "$ref": "#/definitions/persistence" } } },
+    "ollama": { "type": "object", "properties": { "enabled": { "type": "boolean" }, "image": { "$ref": "#/definitions/image" }, "persistence": { "$ref": "#/definitions/persistence" } } },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" },
+        "hosts": {
+          "type": "object",
+          "properties": {
+            "api": { "type": "string" },
+            "admin": { "type": "string" },
+            "subject": { "type": "string" },
+            "user": { "type": "string" }
+          }
+        },
+        "tls": { "type": "array" }
+      }
+    }
+  }
+}

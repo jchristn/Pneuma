@@ -39,6 +39,9 @@ namespace Pneuma.Server.Mcp
         /// <summary>New subject wizard tools; null disables them.</summary>
         public McpWizardTools? Wizard { get; set; } = null;
 
+        /// <summary>Graph explorer, graph editor, and provenance tools; null disables them.</summary>
+        public McpCurationTools? Curation { get; set; } = null;
+
         /// <summary>Link refresh service for <c>pneuma_set_link_refresh</c>'s "refresh now"; null checks nothing.</summary>
         public Pneuma.Core.Ingestion.Refresh.LinkRefreshService? LinkRefresh
         {
@@ -383,6 +386,12 @@ namespace Pneuma.Server.Mcp
                     break;
                 }
                 default:
+                    if (Curation != null && McpCurationTools.Handles(toolName))
+                    {
+                        toolResult = await Curation.InvokeAsync(ctx, rc, id, toolName, arguments, ctx.Token).ConfigureAwait(false);
+                        if (toolResult == null) return; // error already sent
+                        break;
+                    }
                     await McpJsonRpc.SendErrorAsync(ctx, id, -32601, "Unknown tool: " + toolName).ConfigureAwait(false);
                     return;
             }

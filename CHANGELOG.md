@@ -6,6 +6,46 @@ between releases, and the project will adopt semantic versioning at its stable 1
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+Images are tagged `v0.2.0`; `docker/compose.yaml` and the Helm chart point at them. See `archive/GRAPH_CURATION_PROVENANCE_KUBERNETES.md` for the plan behind the first three sections and `TEMPORAL_FACTS.md` for temporal facts.
+
+### Graph explorer and editor (E16)
+
+- **Explore and correct the knowledge graph by hand.** A new **Graph** view in the subject dashboard (sidebar) and the admin dashboard (Knowledge) draws a subject's graph on a pannable, zoomable canvas (hand-written SVG force layout): search nodes by name and type, expand neighborhoods, find the shortest path between two nodes, and read a node's properties, relationships, and provenance (the sources that asserted it and passages that mention it, with links). Admins, tenant admins, and anyone with a GraphNode role on the subject can add, change, and delete nodes and relationships; Edit history shows every change with its before and after state and can revert it; Suppressions lists deleted facts and can lift them. Search moves to a drawer at 1440px and below and the side panel to a bottom sheet at 768px and below.
+- **REST.** `GET /v1.0/subjects/{id}/graph/nodes` and `/graph/types`, `GET /v1.0/graph/nodes/{id}/subgraph` and `/provenance`, `GET /v1.0/graph/path`; `POST`/`PUT`/`DELETE /v1.0/graph/nodes[/{id}]` and `/v1.0/graph/edges[/{id}]`; `GET /v1.0/subjects/{id}/graph/edits`, `GET /v1.0/graph/edits/{id}`, `POST /v1.0/graph/edits/{id}/revert`; `GET /v1.0/subjects/{id}/graph/suppressions`, `DELETE /v1.0/graph/suppressions/{id}`. Authorization is GraphNode Read, Write, or Delete with the subject as the resource id, so a role assigned for one subject covers that subject's graph only. See `REST_API.md#graph-explorer-and-editor`.
+- **Curated elements and suppressions.** Hand-made or hand-changed nodes and edges are marked curated: deleting the ingestion job that first asserted them leaves them in place, and a re-asserted curated edge counts as corroboration without moving its confidence. Deleting with `suppress=true` (the default) records a suppression that later ingestion of the subject honours (node type and canonical name, matched without regard to case; edge ends and type). System nodes (Source, Cell, Chunk, CommunitySummary) and structural edges cannot be edited; Pneuma-managed tags are refused.
+- **History and audit.** Every edit is stored (`graphedits`, id prefix `gedit_`) with before and after snapshots and written to the audit log as a `GraphEdit` event; reverts apply to the latest edit of an element. Deleting a subject or tenant deletes its edits and suppressions (`graphsuppressions`, `gsup_`).
+- **MCP.** `pneuma_graph_search_nodes`, `pneuma_graph_subgraph`, `pneuma_graph_path`, `pneuma_graph_node_provenance`, `pneuma_graph_create_node`, `pneuma_graph_update_node`, `pneuma_graph_delete_node`, `pneuma_graph_create_edge`, `pneuma_graph_update_edge`, `pneuma_graph_delete_edge`, `pneuma_graph_list_edits`, `pneuma_graph_revert_edit`, each authorized per subject like REST.
+- **Settings and metrics.** `Graph.MaxEnumerateNodes` (5000) and `Graph.MaxPathVisited` (500); `pneuma_graph_edits_total{operation,kind}` and `pneuma_graph_suppressed_candidates_total{kind}`.
+
+### Temporal facts (E15)
+
+- **Relationships carry valid time.** Edges gain `validFrom` and `validTo` (`YYYY`, `YYYY-MM`, or `YYYY-MM-DD`, at the precision the source gives; inclusive; missing means open), `observedUtc` (when Pneuma first recorded them), and `supersededBy`. They are LiteGraph edge tags, so no migration is needed. The classifier extracts the bounds only when the text states them; the `ontology.classify.format` prompt asks for them, and an unedited stored copy of the earlier format is upgraded on start. Odd values (free text, numbers, objects) never fail a document.
+- **History instead of overwrite.** A re-asserted relationship consolidates only into an edge whose period overlaps, filling its missing bounds; separate periods stay separate edges. A new `OneAtATime` ontology rule type makes a newer dated relationship close the older open one of the same type from the same node (and closes a late-arriving older one at its successor's start); undated and curated edges are never closed. `MaxOutgoing` now counts relationships that hold at the same time, so a succession is not a violation.
+- **`asOf`.** `GET /v1.0/graph/nodes/{id}/subgraph`, `/edges`, `/neighbors` and `GET /v1.0/graph/path` accept `asOf`, as do `pneuma_graph_subgraph`, `pneuma_graph_path`, and `pneuma_get_neighbors` (MCP and chat). Undated relationships always count.
+- **Editor and dashboards.** Edge create and update take `validFrom`/`validTo` (an empty string clears; bad dates and reversed periods are 400; the same relationship may exist twice over separate periods). The graph explorer has an "As of" field, draws closed relationships dashed with their period, and shows the valid period, observed time, and superseding edge; the ontology rule editor offers `OneAtATime`. The SDKs take `asOf` and the bounds.
+- **Metric.** `pneuma_graph_relationships_superseded_total`.
+- **Fixed.** Edge lists (`/v1.0/graph/nodes/{id}/edges`), subgraphs, and the edge tag search used by job deletion read edges from LiteGraph without their tags, so edge provenance, confidence, and the `curated` flag were missing from those reads (and job deletion could remove a curated edge it should have kept).
+- **Fixed.** The C# SDK's `IngestionStageEnum` was missing seven stages the server reports, so listing jobs failed once any job was in one of them.
+
+### Tamper-evident provenance (E13)
+
+- **Source hashes.** Ingestion records the SHA-256 of each source's bytes on the job (`sourceSha256`) and on its Source node (tag `sha256`). `POST /v1.0/subjects/{id}/provenance/verify` (and MCP `pneuma_verify_sources`, and **Verify sources** in the Graph view) re-reads a page of completed jobs from the blob store and reports each as Match, Mismatch, MissingBlob, MissingNode, or NotRecorded. Metric `pneuma_provenance_verifications_total{status}`.
+- **Audit hash chain.** Audit records gain `sequence`, `previousHash`, `hash`, and `sealedUtc`. A background sealer, run by one replica at a time under a database lease, links each new record to the one before it with SHA-256 (settings `Audit.SealerEnabled`, `Audit.SealIntervalSeconds`, `Audit.SealBatchSize`). `GET /v1.0/audit/verify` (system administrators; MCP `pneuma_verify_audit_chain`; **Verify chain** on the admin Audit view, which can also show the sequence and hash columns) walks the chain and names the first changed or missing record. Removing the newest records leaves no gap, so keep the reported `anchorHash` outside the database if that matters. Metrics `pneuma_audit_records_sealed_total` and `pneuma_audit_chain_verifications_total{result}`.
+
+### Kubernetes (E11)
+
+- **Helm chart** `k8s/helm/pneuma` (0.2.0) for the server and the three dashboards together with LiteGraph, RecallDB, DocumentAtom, and their UIs; a bundled Postgres (pgvector) or an external one; Less3 or an external S3 store for blobs; optional Ollama; a values schema; liveness and readiness probes; Ingress; an optional ServiceMonitor; and secrets for every credential. **Minikube** values and start, stop, and port-forward scripts (`.sh` and `.bat`) in `minikube/`. See `docs/KUBERNETES.md`.
+- **Replica safety.** Several server replicas can share one database: schema migrations run under a database lease (`leases` table), the audit sealer holds its own lease, and the work queues already claim items atomically. Metric `pneuma_lease_acquisitions_total{lease,result}`.
+- **Health probes.** `GET /v1.0/api/health/live` (200 while the process runs) and `GET /v1.0/api/health/ready` (200 once startup has finished and the database answers, otherwise 503 with the reason).
+
+### Schema and platform
+
+- Migration 38 on all four providers: `graphedits`, `graphsuppressions`, the audit chain columns (unique index on `sequence`), and `ingestionjobs.sourcesha256`; the `leases` table is created before migrations run.
+- Query results load without the constraints a provider's schema implies, so a unique column holding several NULLs reads correctly.
+- SDKs: C# 1.1.0, JavaScript 0.2.0, and Python 0.2.0 add the graph explorer, editor, provenance, audit verification, and health probe methods (graph deletes default to `suppress=true`, as on the server). Postman gains the Graph explorer, Graph curation, and Provenance folders and the health probes. Dashboards and the server report 0.2.0.
+
 ### PolyPrompt 3.4.0
 
 - Upgraded PolyPrompt from 3.1.0 to 3.4.0 and aligned direct SyslogLogging references to 2.4.0.
@@ -24,9 +64,9 @@ between releases, and the project will adopt semantic versioning at its stable 1
 - **Delete crawl operations.** `DELETE /v1.0/crawl-operations/{id}` removes a finished operation and its per-object records (409 while Running or Ingesting; links and ingested content are untouched). The admin dashboard offers it per row, in bulk, and in the operation view; the subject dashboard per row and in the operation view. SDKs (`DeleteCrawlOperationAsync`, `deleteCrawlOperation`, `delete_crawl_operation`) and Postman updated.
 - **Crawl operation and preview views reworked.** Counts are two rows of cards (found / changed) that filter the table when clicked. The object table loads every object (not only the first 1000) and has fuzzy search (`column:value`, `-exclude`), sortable columns, action/outcome/content-type filter chips with counts, CSV export, and incremental rendering. Only the table scrolls (sticky header); long keys and ids wrap, so there is no horizontal scroll, and narrow screens show each row as a card. The new subject wizard's ingestion progress uses the same grid (every link, not the first 50), and ingestion log timelines wrap long URLs and errors.
 - **Subject wizard: batch links, retry, and model switching (v0.1.0).** Reference links are pasted as a batch into one box (one per line, or separated by spaces/commas); up to `Wizard.MaxGroundingUrls` (default now 10) are read. A failed drafting step shows Retry, Retry with another model, and (for the brief) Edit description and links, without losing the rest of the draft; a running step can switch models mid-draft. The dashboards show their release (v0.1.0) in the sidebar footer, on the sign-in page, and next to the user dashboard's logo.
-- **New subject wizard.** Creating a subject starts from one sentence: a completion model drafts the brief, example questions, an ontology designed to answer them, and prompt additions, and the user edits, locks, or regenerates each step before the subject is created. The wizard then helps add content (links, text, or a crawl plan), shows ingestion progress, and runs a coverage check that asks the questions and saves confirmed answers as evaluation facts. The ontology can be saved as the subject's prompt, a draft tenant ontology, or an approved version pinned to the subject. New routes under `/v1.0/subject-wizard`, starter questions (`/v1.0/subjects/{id}/questions`, shown as suggestions on the ask page), bulk evaluation facts (`POST /v1.0/eval/facts/bulk`), MCP tools `pneuma_draft_subject` and `pneuma_create_subject_from_draft`, seeded `wizard.*` prompts, the `Wizard` settings section, metrics `pneuma_wizard_generation_*`, migration 36, SDK methods, and a Postman folder. See `NEW_SUBJECT_WIZARD.md`.
+- **New subject wizard.** Creating a subject starts from one sentence: a completion model drafts the brief, example questions, an ontology designed to answer them, and prompt additions, and the user edits, locks, or regenerates each step before the subject is created. The wizard then helps add content (links, text, or a crawl plan), shows ingestion progress, and runs a coverage check that asks the questions and saves confirmed answers as evaluation facts. The ontology can be saved as the subject's prompt, a draft tenant ontology, or an approved version pinned to the subject. New routes under `/v1.0/subject-wizard`, starter questions (`/v1.0/subjects/{id}/questions`, shown as suggestions on the ask page), bulk evaluation facts (`POST /v1.0/eval/facts/bulk`), MCP tools `pneuma_draft_subject` and `pneuma_create_subject_from_draft`, seeded `wizard.*` prompts, the `Wizard` settings section, metrics `pneuma_wizard_generation_*`, migration 36, SDK methods, and a Postman folder. See `archive/NEW_SUBJECT_WIZARD.md`.
 - **Subject wizard: model choice, several reference links, and progress.** Each drafting step can use a different completion model (a drafting model is chosen on the first step and each step can override it; the model that answers for the subject is set separately). The first step takes up to five reference links (`groundingUrls`); an unreadable page is a warning. Drafting steps stream their progress (`/v1.0/subject-wizard/{step}/stream`): the dashboards show the phase, a live timer, how much the model has written, retries, the time the step took last time, each finished step's time in the step list, and the total model time. Streamed calls time out only after `Wizard.TimeoutSeconds` without output. `Wizard.MaxGroundingCharacters` now defaults to 6000 so small local models are not overrun.
-- **Governed ontologies** (see `ONTOLOGY.md`). Tenant ontologies with numbered versions (Draft, Approved, Retired),
+- **Governed ontologies** (see `docs/ONTOLOGY.md`). Tenant ontologies with numbered versions (Draft, Approved, Retired),
   a diff, and an approval step; a subject pins one approved version (`PUT /v1.0/subjects/{id}/ontology`, audited)
   and classifies into its rendered definition. New `Ontology` permission resource (Read, Write, Delete, Execute):
   approving and retiring need Execute, so authoring and approval can be separated. The built-in Editor role gains
@@ -63,7 +103,7 @@ between releases, and the project will adopt semantic versioning at its stable 1
   retrieval ranking per search mode against a built-in reference RAG (BM25, dense, RRF), grounded and agentic
   answering with an LLM judge, ingest fidelity, thematic (global) answers, Claude Code over MCP, closed-loop load,
   and a bootstrap-backed regression `compare`. Datasets: `pneuma-live` (Pneuma's own docs), `meridian` (synthetic,
-  entity-rich), Isis's `atlas`, plus BEIR SciFact/NFCorpus and MultiHop-RAG converters. See `BENCHMARKING.md`,
+  entity-rich), Isis's `atlas`, plus BEIR SciFact/NFCorpus and MultiHop-RAG converters. See `archive/BENCHMARKING.md`,
   `benchmarks/README.md`, and `benchmarks/RESULTS.md`.
 - **Retrieval evidence on search hits.** `/v1.0/search` and `/v1.0/subjects/{id}/search` hits carry `fusedScore`
   (RRF normalized to 0..1, comparable across queries), `vectorScore`, `textScore`, `vectorRank`, `textRank`,
@@ -103,7 +143,7 @@ between releases, and the project will adopt semantic versioning at its stable 1
   interval, or on a cron schedule in a time zone. Two servers never run the same plan at once, and interrupted runs
   are recovered. Secrets are write-only and encrypted. Test and preview change nothing. New routes are under
   `/v1.0/crawl-plan-types`, `/v1.0/crawl-plans`, and `/v1.0/crawl-operations`. New MCP tools start with
-  `pneuma_*_crawl_*`. The SDKs, Postman, and new metrics (`pneuma_crawl_*`) cover them too. See `CRAWLING.md`.
+  `pneuma_*_crawl_*`. The SDKs, Postman, and new metrics (`pneuma_crawl_*`) cover them too. See `docs/CRAWLING.md`.
 - **Crawl plan connectors.** Five connectors are available:
   - **Web:** CrawlSharp, with scope, depth, page cap, robots.txt (turning it off is admin-only and audited), crawl
     delay, authentication, tracking-parameter removal, content-hash versions, and fetch-safety checks on every URL.
@@ -120,7 +160,7 @@ between releases, and the project will adopt semantic versioning at its stable 1
   - **Local folders:** folders on the server, only under roots an administrator allows in
     `Crawling.AllowedLocalRoots`.
 
-  Each connector has a step-by-step connectivity test. See the connector sections of `CRAWLING.md`.
+  Each connector has a step-by-step connectivity test. See the connector sections of `docs/CRAWLING.md`.
 - **Scheduled link refresh.** A URL link can be re-checked for changes hourly, daily, weekly, or on any interval from
   60 minutes to a year, per link or through the subject's new `defaultRefreshIntervalMinutes`. Checks are conditional
   GETs, so an unchanged page is not re-ingested; a changed page is re-ingested and the old version stays searchable

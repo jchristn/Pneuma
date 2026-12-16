@@ -1,0 +1,114 @@
+# Values for a single-node minikube evaluation cluster. Used by minikube/start.sh and start.bat:
+#
+#   helm upgrade --install pneuma k8s/helm/pneuma -n pneuma --create-namespace -f minikube/values-minikube.yaml
+#
+# Services stay ClusterIP; reach them with minikube/port-forward.sh (or .bat), which maps the same localhost
+# ports as docker/PORTS.md. The dashboards call the API from the browser at http://localhost:8080.
+
+server:
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 250m
+      memory: 768Mi
+    limits:
+      cpu: "2"
+      memory: 3Gi
+  # minikube pulls images on first start; give the first boot (migrations included) plenty of time.
+  startupProbe:
+    httpGet:
+      path: /v1.0/api/health/live
+      port: http
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 180
+
+dashboards:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 16Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi
+
+postgres:
+  enabled: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  persistence:
+    size: 5Gi
+
+litegraph:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  ui:
+    enabled: true
+
+documentatom:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1536Mi
+  ui:
+    enabled: false
+
+recalldb:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  dashboard:
+    enabled: true
+
+less3:
+  enabled: true
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  persistence:
+    size: 10Gi
+  ui:
+    enabled: false
+
+# Off by default to keep the footprint small. Enable with `--set ollama.enabled=true` (or OLLAMA=1 with the start
+# scripts) and start minikube with at least 12 GB of memory.
+ollama:
+  enabled: false
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      cpu: "4"
+      memory: 6Gi
+  persistence:
+    size: 20Gi
+
+uiResources:
+  requests:
+    cpu: 25m
+    memory: 96Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi

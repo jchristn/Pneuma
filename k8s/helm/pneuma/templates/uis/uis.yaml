@@ -1,0 +1,82 @@
+{{- /*
+Optional third-party web UIs. Each one calls its backend from the browser, so `serverUrl` must be a URL the
+browser can reach (the port-forward defaults match docker/PORTS.md).
+*/ -}}
+{{- $uis := list -}}
+{{- if .Values.litegraph.ui.enabled -}}
+{{- $env := list (dict "name" "LITEGRAPH_SERVER" "value" .Values.litegraph.ui.serverUrl) (dict "name" "NEXT_PUBLIC_LITEGRAPH_SERVER_URL" "value" .Values.litegraph.ui.serverUrl) -}}
+{{- $uis = append $uis (dict "component" "litegraph-ui" "spec" .Values.litegraph.ui "containerPort" 3000 "probePath" "/" "env" $env) -}}
+{{- end -}}
+{{- if .Values.documentatom.ui.enabled -}}
+{{- $env := list (dict "name" "DOCUMENTATOM_SERVER_URL" "value" .Values.documentatom.ui.serverUrl) -}}
+{{- $uis = append $uis (dict "component" "documentatom-ui" "spec" .Values.documentatom.ui "containerPort" 3000 "probePath" "/" "env" $env) -}}
+{{- end -}}
+{{- if and .Values.less3.enabled .Values.less3.ui.enabled -}}
+{{- $env := list (dict "name" "LESS3_SERVER_URL" "value" .Values.less3.ui.serverUrl) -}}
+{{- $uis = append $uis (dict "component" "less3-ui" "spec" .Values.less3.ui "containerPort" 3000 "probePath" "/" "env" $env) -}}
+{{- end -}}
+{{- if .Values.recalldb.dashboard.enabled -}}
+{{- $secretName := printf "%s-config" (include "pneuma.componentName" (dict "root" $ "component" "recalldb")) -}}
+{{- $env := list (dict "name" "RECALLDB_SERVER_URL" "value" .Values.recalldb.dashboard.serverUrl) (dict "name" "RECALLDB_API_KEY" "valueFrom" (dict "secretKeyRef" (dict "name" $secretName "key" "admin-api-key"))) -}}
+{{- $uis = append $uis (dict "component" "recalldb-dashboard" "spec" .Values.recalldb.dashboard "containerPort" 8601 "probePath" "/" "env" $env) -}}
+{{- end -}}
+{{- range $ui := $uis }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "pneuma.componentName" (dict "root" $ "component" $ui.component) }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" $ui.component) | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "pneuma.selectorLabels" (dict "root" $ "component" $ui.component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pneuma.selectorLabels" (dict "root" $ "component" $ui.component) | nindent 8 }}
+    spec:
+      {{- include "pneuma.podCommon" $ | nindent 6 }}
+      containers:
+        - name: ui
+          image: {{ include "pneuma.image" (dict "root" $ "image" $ui.spec.image) }}
+          imagePullPolicy: {{ $ui.spec.image.pullPolicy }}
+          env:
+            {{- toYaml $ui.env | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ $ui.containerPort }}
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: {{ $ui.probePath }}
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: {{ $ui.probePath }}
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 4
+          resources:
+            {{- toYaml (default $.Values.uiResources $ui.spec.resources) | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "pneuma.componentName" (dict "root" $ "component" $ui.component) }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" $ui.component) | nindent 4 }}
+spec:
+  type: {{ $ui.spec.service.type }}
+  selector:
+    {{- include "pneuma.selectorLabels" (dict "root" $ "component" $ui.component) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $ui.spec.service.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}

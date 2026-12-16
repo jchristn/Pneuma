@@ -21,3 +21,5 @@
 .error-message.onto-error { display: block; }
 .onto-edit-table .empty-message, .onto-section .empty-message { color: var(--text-muted); font-size: 0.85rem; padding: 8px 0; }
 @media (max-width: 480px) { .onto-edit-table input, .onto-edit-table select { min-width: 5rem; } }
+/* A required rule field left blank. */
+.onto-edit-table .onto-input-missing { border-color: var(--color-danger); }

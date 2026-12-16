@@ -174,6 +174,83 @@ class ApiClient {
     return this._request('DELETE', `/v1.0/subjects/${encodeURIComponent(subjectId)}/classification-cache`);
   }
 
+  // ------------------------------------------------ Graph explorer and editor (E16), provenance (E13)
+  // Kept identical in the subject and admin dashboards; used by components/graph.
+  listGraphNodes(subjectId, { q = null, type = null, skip = 0, maxResults = 100, includeSystem = false } = {}) {
+    return this._request('GET', `/v1.0/subjects/${encodeURIComponent(subjectId)}/graph/nodes`, {
+      query: { q, type, skip, maxResults, includeSystem: includeSystem ? 'true' : 'false' }
+    });
+  }
+
+  getGraphTypes(subjectId) {
+    return this._request('GET', `/v1.0/subjects/${encodeURIComponent(subjectId)}/graph/types`);
+  }
+
+  // asOf: optional partial date (YYYY, YYYY-MM, YYYY-MM-DD); only relationships valid then are returned.
+  getGraphSubgraph(nodeId, { depth = 1, maxNodes = 100, maxEdges = 300, asOf = null } = {}) {
+    return this._request('GET', `/v1.0/graph/nodes/${encodeURIComponent(nodeId)}/subgraph`, { query: { depth, maxNodes, maxEdges, asOf } });
+  }
+
+  getGraphPath(from, to, maxDepth = 4, asOf = null) {
+    return this._request('GET', '/v1.0/graph/path', { query: { from, to, maxDepth, asOf } });
+  }
+
+  getGraphNodeProvenance(nodeId) {
+    return this._request('GET', `/v1.0/graph/nodes/${encodeURIComponent(nodeId)}/provenance`);
+  }
+
+  createGraphNode(body) {
+    return this._request('POST', '/v1.0/graph/nodes', { body });
+  }
+
+  updateGraphNode(nodeId, body) {
+    return this._request('PUT', `/v1.0/graph/nodes/${encodeURIComponent(nodeId)}`, { body });
+  }
+
+  deleteGraphNode(nodeId, { suppress = true, reason = null } = {}) {
+    return this._request('DELETE', `/v1.0/graph/nodes/${encodeURIComponent(nodeId)}`, {
+      query: { suppress: suppress ? 'true' : 'false', reason }
+    });
+  }
+
+  createGraphEdge(body) {
+    return this._request('POST', '/v1.0/graph/edges', { body });
+  }
+
+  updateGraphEdge(edgeId, body) {
+    return this._request('PUT', `/v1.0/graph/edges/${encodeURIComponent(edgeId)}`, { body });
+  }
+
+  deleteGraphEdge(edgeId, { suppress = true, reason = null } = {}) {
+    return this._request('DELETE', `/v1.0/graph/edges/${encodeURIComponent(edgeId)}`, {
+      query: { suppress: suppress ? 'true' : 'false', reason }
+    });
+  }
+
+  listGraphEdits(subjectId, { skip = 0, maxResults = 100, entityId = null } = {}) {
+    return this._request('GET', `/v1.0/subjects/${encodeURIComponent(subjectId)}/graph/edits`, { query: { skip, maxResults, entityId } });
+  }
+
+  getGraphEdit(editId) {
+    return this._request('GET', `/v1.0/graph/edits/${encodeURIComponent(editId)}`);
+  }
+
+  revertGraphEdit(editId, reason = null) {
+    return this._request('POST', `/v1.0/graph/edits/${encodeURIComponent(editId)}/revert`, { body: { reason } });
+  }
+
+  listGraphSuppressions(subjectId, { skip = 0, maxResults = 100 } = {}) {
+    return this._request('GET', `/v1.0/subjects/${encodeURIComponent(subjectId)}/graph/suppressions`, { query: { skip, maxResults } });
+  }
+
+  liftGraphSuppression(suppressionId) {
+    return this._request('DELETE', `/v1.0/graph/suppressions/${encodeURIComponent(suppressionId)}`);
+  }
+
+  verifySubjectProvenance(subjectId, { skip = 0, maxResults = 50 } = {}) {
+    return this._request('POST', `/v1.0/subjects/${encodeURIComponent(subjectId)}/provenance/verify`, { query: { skip, maxResults } });
+  }
+
   async _raw(method, path, query = null, text = null, contentType = null) {
     const headers = this._headers(contentType ? { 'Content-Type': contentType } : {});
     const response = await fetch(this._buildUrl(path, query), { method, headers, body: text });

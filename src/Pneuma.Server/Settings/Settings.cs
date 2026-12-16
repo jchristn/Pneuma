@@ -4,10 +4,12 @@ namespace Pneuma.Server.Settings
     using System.Text.Json.Serialization;
     using Pneuma.Core.Crawling;
     using Pneuma.Core.Database;
+    using Pneuma.Core.Graph;
     using Pneuma.Core.Ingestion.Configuration;
     using Pneuma.Core.Ingestion.Refresh;
     using Pneuma.Core.Observability;
     using Pneuma.Core.Ontologies;
+    using Pneuma.Core.Provenance;
     using Pneuma.Core.Wizard;
 
     /// <summary>
@@ -97,11 +99,27 @@ namespace Pneuma.Server.Settings
             set { _Crawling = value ?? new CrawlingSettings(); }
         }
 
+        /// <summary>Graph explorer limits.</summary>
+        public GraphSettings Graph
+        {
+            get { return _Graph; }
+            set { _Graph = value ?? new GraphSettings(); }
+        }
+
+        /// <summary>Audit hash chain sealing settings.</summary>
+        public AuditSettings Audit
+        {
+            get { return _Audit; }
+            set { _Audit = value ?? new AuditSettings(); }
+        }
+
         #endregion
 
         #region Private-Members
 
         private CrawlingSettings _Crawling = new CrawlingSettings();
+        private GraphSettings _Graph = new GraphSettings();
+        private AuditSettings _Audit = new AuditSettings();
         private OntologySettings _Ontology = new OntologySettings();
         private WizardSettings _Wizard = new WizardSettings();
         private LinkRefreshSettings _LinkRefresh = new LinkRefreshSettings();

@@ -62,9 +62,9 @@ namespace Pneuma.Server.Routes
             server.Routes.PostAuthentication.Parameter.Add(HttpMethod.GET, "/v1.0/graph/nodes/{id}", ReadNodeAsync, RouteHelper.ExceptionAsync,
                 openApiMetadata: OpenApiRouteMetadata.Create("Read a graph node", "Graph"));
             server.Routes.PostAuthentication.Parameter.Add(HttpMethod.GET, "/v1.0/graph/nodes/{id}/neighbors", NeighborsAsync, RouteHelper.ExceptionAsync,
-                openApiMetadata: OpenApiRouteMetadata.Create("Get adjacent nodes", "Graph"));
+                openApiMetadata: OpenApiRouteMetadata.Create("Get adjacent nodes (asOf keeps those joined by a relationship valid then)", "Graph"));
             server.Routes.PostAuthentication.Parameter.Add(HttpMethod.GET, "/v1.0/graph/nodes/{id}/edges", EdgesAsync, RouteHelper.ExceptionAsync,
-                openApiMetadata: OpenApiRouteMetadata.Create("Get node relationships (edges)", "Graph"));
+                openApiMetadata: OpenApiRouteMetadata.Create("Get node relationships (edges; asOf keeps those valid then)", "Graph"));
         }
 
         #endregion
@@ -95,7 +95,14 @@ namespace Pneuma.Server.Routes
         {
             RequestContext rc = RouteHelper.Context(ctx);
             if (!await GateAsync(ctx, rc).ConfigureAwait(false)) return;
-            List<GraphNode> neighbors = await (await _GraphFactory.ForTenantAsync(rc.TenantId ?? String.Empty, ctx.Token).ConfigureAwait(false)).GetNeighborsAsync(RouteHelper.Param(ctx, "id"), ctx.Token).ConfigureAwait(false);
+            TemporalPeriod? asOf;
+            if (!RouteHelper.TryAsOf(ctx, out asOf))
+            {
+                await RouteHelper.SendErrorAsync(ctx, 400, "BadRequest", RouteHelper.AsOfError).ConfigureAwait(false);
+                return;
+            }
+            IGraphRepository graph = await _GraphFactory.ForTenantAsync(rc.TenantId ?? String.Empty, ctx.Token).ConfigureAwait(false);
+            List<GraphNode> neighbors = await GraphExplorerService.ReadNeighborsAsync(graph, RouteHelper.Param(ctx, "id"), asOf, ctx.Token).ConfigureAwait(false);
             await RouteHelper.SendJsonAsync(ctx, 200, neighbors).ConfigureAwait(false);
         }
 
@@ -103,8 +110,14 @@ namespace Pneuma.Server.Routes
         {
             RequestContext rc = RouteHelper.Context(ctx);
             if (!await GateAsync(ctx, rc).ConfigureAwait(false)) return;
+            TemporalPeriod? asOf;
+            if (!RouteHelper.TryAsOf(ctx, out asOf))
+            {
+                await RouteHelper.SendErrorAsync(ctx, 400, "BadRequest", RouteHelper.AsOfError).ConfigureAwait(false);
+                return;
+            }
             List<GraphEdge> edges = await (await _GraphFactory.ForTenantAsync(rc.TenantId ?? String.Empty, ctx.Token).ConfigureAwait(false)).GetEdgesAsync(RouteHelper.Param(ctx, "id"), ctx.Token).ConfigureAwait(false);
-            await RouteHelper.SendJsonAsync(ctx, 200, edges).ConfigureAwait(false);
+            await RouteHelper.SendJsonAsync(ctx, 200, TemporalPeriod.Filter(edges, asOf)).ConfigureAwait(false);
         }
 
         #endregion

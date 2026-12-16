@@ -1,0 +1,61 @@
+{{- range $key := list "admin" "subject" "user" }}
+{{- $d := index $.Values.dashboards $key }}
+{{- if $d.enabled }}
+{{- $component := printf "%s-ui" $key }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "pneuma.componentName" (dict "root" $ "component" $component) }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" $component) | nindent 4 }}
+spec:
+  replicas: {{ $.Values.dashboards.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "pneuma.selectorLabels" (dict "root" $ "component" $component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pneuma.selectorLabels" (dict "root" $ "component" $component) | nindent 8 }}
+    spec:
+      {{- include "pneuma.podCommon" $ | nindent 6 }}
+      containers:
+        - name: dashboard
+          image: {{ include "pneuma.image" (dict "root" $ "image" $d.image) }}
+          imagePullPolicy: {{ $d.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+          resources:
+            {{- toYaml $.Values.dashboards.resources | nindent 12 }}
+      {{- with include "pneuma.scheduling" $.Values.dashboards}}{{- . | nindent 6 }}{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "pneuma.componentName" (dict "root" $ "component" $component) }}
+  labels:
+    {{- include "pneuma.labels" (dict "root" $ "component" $component) | nindent 4 }}
+spec:
+  type: {{ $.Values.dashboards.service.type }}
+  selector:
+    {{- include "pneuma.selectorLabels" (dict "root" $ "component" $component) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $.Values.dashboards.service.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}
+{{- end }}

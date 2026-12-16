@@ -61,6 +61,23 @@ namespace Test.Shared.Support
         }
 
         /// <inheritdoc />
+        public Task<GraphNode> UpdateNodeAsync(GraphNode node, CancellationToken token = default)
+        {
+            if (_Nodes.ContainsKey(node.Id)) _Nodes[node.Id] = node;
+            return Task.FromResult(node);
+        }
+
+        /// <inheritdoc />
+        public Task<GraphEdge?> ReadEdgeAsync(string edgeId, CancellationToken token = default)
+        {
+            foreach (GraphEdge edge in _Edges)
+            {
+                if (edge.Id == edgeId) return Task.FromResult<GraphEdge?>(edge);
+            }
+            return Task.FromResult<GraphEdge?>(null);
+        }
+
+        /// <inheritdoc />
         public Task<GraphNode?> ReadNodeAsync(string nodeId, CancellationToken token = default)
         {
             _Nodes.TryGetValue(nodeId, out GraphNode? node);
@@ -218,7 +235,8 @@ namespace Test.Shared.Support
             List<string> removeNodeIds = new List<string>();
             foreach (KeyValuePair<string, GraphNode> entry in _Nodes)
             {
-                if (entry.Value.Tags != null && entry.Value.Tags.TryGetValue(Ontology.TagAssertedByJob, out string? assertedBy) && assertedBy == jobId)
+                if (entry.Value.Tags != null && entry.Value.Tags.TryGetValue(Ontology.TagAssertedByJob, out string? assertedBy) && assertedBy == jobId
+                    && !(entry.Value.Tags.TryGetValue(Ontology.TagCurated, out string? curated) && curated == Ontology.CuratedTrue))
                 {
                     removeNodeIds.Add(entry.Key);
                 }
@@ -226,7 +244,8 @@ namespace Test.Shared.Support
             foreach (string id in removeNodeIds) _Nodes.Remove(id);
 
             _Edges.RemoveAll(edge =>
-                (edge.Tags != null && edge.Tags.TryGetValue(Ontology.TagAssertedByJob, out string? assertedBy) && assertedBy == jobId)
+                (edge.Tags != null && edge.Tags.TryGetValue(Ontology.TagAssertedByJob, out string? assertedBy) && assertedBy == jobId
+                    && !(edge.Tags.TryGetValue(Ontology.TagCurated, out string? curated) && curated == Ontology.CuratedTrue))
                 || removeNodeIds.Contains(edge.FromNodeId) || removeNodeIds.Contains(edge.ToNodeId));
 
             return Task.CompletedTask;

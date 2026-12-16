@@ -41,6 +41,18 @@ namespace Pneuma.Core.Integrations.Abstractions
         /// <returns>The updated edge.</returns>
         Task<GraphEdge> UpdateEdgeAsync(GraphEdge edge, CancellationToken token = default);
 
+        /// <summary>Replace a node's name, labels, tags, and data (content and node type).</summary>
+        /// <param name="node">The node, with its identifier set.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The node as written.</returns>
+        Task<GraphNode> UpdateNodeAsync(GraphNode node, CancellationToken token = default);
+
+        /// <summary>Read one edge.</summary>
+        /// <param name="edgeId">Edge identifier.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The edge, or null when not found.</returns>
+        Task<GraphEdge?> ReadEdgeAsync(string edgeId, CancellationToken token = default);
+
         /// <summary>Read a node by identifier.</summary>
         /// <param name="nodeId">Node identifier.</param>
         /// <param name="token">Cancellation token.</param>

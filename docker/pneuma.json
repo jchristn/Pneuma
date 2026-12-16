@@ -47,20 +47,23 @@
     "pruneIntervalMinutes": 60
   },
   "ingestion": {
-    "fetchSafety": {
-      "blockPrivateAddresses": true,
-      "allowedPrivateHosts": [],
-      "maxDownloadBytes": 104857600,
-      "allowInvalidCertificates": false,
-      "maxRequestsPerHost": 2
-    },
-    "maxUploadBytes": 104857600,
     "maxConcurrentTasks": 8,
     "pollIntervalMs": 2000,
     "maxAttempts": 3,
+    "retryBackoffBaseMs": 2000,
     "requeueInterruptedJobs": true,
     "maxInterruptedRequeues": 3,
+    "partialLossPolicy": "Warn",
+    "maxInlineContentBytes": 10485760,
+    "maxUploadBytes": 104857600,
+    "retryBackoffMaxMs": 60000,
+    "embeddingCacheSize": 50000,
     "stageTimeoutSeconds": 1800,
+    "summarizationMinCellLength": 128,
+    "summarizationConcurrency": 4,
+    "classificationBatchSize": 25,
+    "classificationBatchOverlap": 3,
+    "classificationBatchConcurrency": 4,
     "useHeadlessBrowser": true,
     "browserNavigationTimeoutMs": 60000,
     "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -74,6 +77,13 @@
       "chunking": 8,
       "embedding": 1,
       "indexing": 8
+    },
+    "fetchSafety": {
+      "blockPrivateAddresses": true,
+      "allowedPrivateHosts": [],
+      "maxDownloadBytes": 104857600,
+      "allowInvalidCertificates": false,
+      "maxRequestsPerHost": 2
     }
   },
   "integrations": {
@@ -109,7 +119,17 @@
     "neighborExpansionEnabled": true,
     "chatMaxToolIterations": 6,
     "neighborExpansionMaxNodes": 10,
-    "vectorMinimumScore": 0
+    "neighborExpansionMaxHops": 1,
+    "communityMinSize": 3,
+    "communitySummaryMaxMembers": 50,
+    "communityDetectionMaxIterations": 100,
+    "vectorMinimumScore": 0,
+    "rrfK": 60,
+    "lexicalWeight": 1,
+    "semanticWeight": 1,
+    "diversityEnabled": true,
+    "diversityLambda": 0.7,
+    "searchPoolSize": 250
   },
   "modelRunner": {
     "maxConcurrentRequests": 4,
@@ -153,13 +173,6 @@
     "openAiBaseUrl": "https://api.openai.com/v1",
     "geminiBaseUrl": "https://generativelanguage.googleapis.com/v1beta"
   },
-  "crawling": {
-    "schedulerEnabled": true,
-    "schedulerIntervalSeconds": 15,
-    "maxConcurrentOperations": 2,
-    "claimMinutes": 30,
-    "allowedLocalRoots": []
-  },
   "linkRefresh": {
     "enabled": true,
     "intervalSeconds": 60,
@@ -170,7 +183,7 @@
     "maxQuestions": 40,
     "maxOntologyTypes": 60,
     "maxGroundingCharacters": 6000,
-    "MaxGroundingUrls": 10,
+    "maxGroundingUrls": 10,
     "maxPromptCharacters": 4000,
     "timeoutSeconds": 300,
     "coverageMaxQuestions": 12
@@ -183,5 +196,21 @@
     "maxProposalSampleCells": 50,
     "maxDriftSampleSize": 25,
     "cacheRetentionDays": 90
+  },
+  "crawling": {
+    "schedulerEnabled": true,
+    "schedulerIntervalSeconds": 15,
+    "maxConcurrentOperations": 2,
+    "claimMinutes": 30,
+    "allowedLocalRoots": []
+  },
+  "graph": {
+    "maxEnumerateNodes": 5000,
+    "maxPathVisited": 500
+  },
+  "audit": {
+    "sealerEnabled": true,
+    "sealIntervalSeconds": 5,
+    "sealBatchSize": 500
   }
 }

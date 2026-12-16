@@ -117,6 +117,11 @@ namespace Pneuma.Core.Ingestion.Stages
                 case Ontology.TagAuthority:
                 case Ontology.TagConfidence:
                 case Ontology.TagAssertedByJob:
+                case Ontology.TagCurated:
+                case Ontology.TagCuratedBy:
+                case Ontology.TagCuratedUtc:
+                case Ontology.TagLastEditId:
+                case Ontology.TagSha256:
                     return true;
                 default:
                     return false;

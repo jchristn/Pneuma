@@ -114,18 +114,20 @@ export const ontologyEs = {
   typeDescription: 'Descripción',
   noTypes: 'Ninguno declarado.',
   addType: 'Añadir tipo',
-  rulesHint: 'Las reglas comprueban cada elemento clasificado durante la ingesta y en las operaciones de validación. Advertir registra una infracción, Descartar deja fuera el elemento, Cuarentena lo retiene para revisión e Invertir (solo reglas de extremos) da la vuelta a una relación cuyos extremos están al revés.',
+  rulesHint: 'Las reglas comprueban cada elemento clasificado durante la ingesta y en las operaciones de validación. Advertir registra una infracción, Descartar deja fuera el elemento, Cuarentena lo retiene para revisión e Invertir (solo reglas de extremos) da la vuelta a una relación cuyos extremos están al revés. Las reglas de una a la vez no tienen acción: una relación fechada más reciente cierra la anterior.',
   noRules: 'Sin reglas.',
   addRule: 'Añadir regla',
   rule: {
     type: 'Regla', match: 'Se aplica a', action: 'Acción',
     nodeType: 'Tipo de nodo', edgeType: 'Tipo de relación', fromNodeType: 'Tipo origen', toNodeType: 'Tipo destino',
-    field: 'Campo', pattern: 'Expresión regular', maxCount: 'Máximo', minConfidence: 'Confianza mínima'
+    field: 'Campo', pattern: 'Expresión regular', maxCount: 'Máximo', minConfidence: 'Confianza mínima',
+    noAction: 'Ninguna', noActionTip: 'Esta regla no tiene acción: una relación fechada más reciente cierra la anterior.'
   },
-  ruleType: { EdgeEndpoints: 'Extremos de relación', MaxOutgoing: 'Máximo de relaciones salientes', RequiredField: 'Campo obligatorio', NamePattern: 'Patrón de nombre', MinConfidence: 'Confianza mínima' },
+  ruleType: { EdgeEndpoints: 'Extremos de relación', MaxOutgoing: 'Máximo de relaciones salientes', OneAtATime: 'Una a la vez', RequiredField: 'Campo obligatorio', NamePattern: 'Patrón de nombre', MinConfidence: 'Confianza mínima' },
   ruleTypeTip: {
     EdgeEndpoints: 'Un tipo de relación solo puede conectar estos tipos de nodo.',
-    MaxOutgoing: 'Un tipo de nodo puede tener como máximo este número de relaciones salientes de un tipo.',
+    MaxOutgoing: 'Un tipo de nodo puede tener como máximo este número de relaciones salientes de un tipo a la vez (las relaciones cuyos períodos de validez no se solapan se cuentan por separado).',
+    OneAtATime: 'Un nodo tiene una sola relación vigente de este tipo a la vez; una más reciente con fecha cierra la anterior. El tipo de nodo es opcional.',
     RequiredField: 'Un tipo de nodo debe incluir este campo.',
     NamePattern: 'Los nombres de un tipo de nodo deben coincidir con esta expresión regular.',
     MinConfidence: 'Se actúa sobre los elementos por debajo de esta confianza del modelo.'

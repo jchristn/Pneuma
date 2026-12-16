@@ -8,6 +8,9 @@ namespace Pneuma.Core.Database.Postgresql.Queries
     /// </summary>
     internal static class PostgresqlSchema
     {
+        /// <summary>Bootstrap statement for the leases table, run before migrations so they can be applied under a lease.</summary>
+        internal const string LeasesTable = "CREATE TABLE IF NOT EXISTS leases (name TEXT PRIMARY KEY, holder TEXT NOT NULL, expiresutc TEXT NOT NULL, updatedutc TEXT NOT NULL);";
+
         /// <summary>
         /// All schema migrations in version order.
         /// </summary>
@@ -292,6 +295,21 @@ namespace Pneuma.Core.Database.Postgresql.Queries
                 list.Add(new SchemaMigration(37, "Add link file name", new List<string>
                 {
                     "ALTER TABLE subjectlinks ADD COLUMN IF NOT EXISTS filename TEXT;"
+                }));
+                list.Add(new SchemaMigration(38, "Add graph curation edits and suppressions, the audit hash chain, and job source hashes", new List<string>
+                {
+                    "CREATE TABLE IF NOT EXISTS graphedits (id TEXT PRIMARY KEY, tenantid TEXT NOT NULL, subjectid TEXT NOT NULL, entitykind TEXT NOT NULL, entityid TEXT NOT NULL, operation TEXT NOT NULL, beforejson TEXT, afterjson TEXT, reason TEXT, userid TEXT, revertseditid TEXT, revertedbyeditid TEXT, createdutc TEXT NOT NULL);",
+                    "CREATE INDEX IF NOT EXISTS idx_graphedits_tenant_subject ON graphedits (tenantid, subjectid, createdutc);",
+                    "CREATE INDEX IF NOT EXISTS idx_graphedits_tenant_entity ON graphedits (tenantid, entityid, createdutc);",
+                    "CREATE TABLE IF NOT EXISTS graphsuppressions (id TEXT PRIMARY KEY, tenantid TEXT NOT NULL, subjectid TEXT NOT NULL, entitykind TEXT NOT NULL, nodetype TEXT, canonicalname TEXT, fromnodeid TEXT, tonodeid TEXT, edgetype TEXT, editid TEXT, createdbyuserid TEXT, createdutc TEXT NOT NULL);",
+                    "CREATE INDEX IF NOT EXISTS idx_graphsuppressions_tenant_subject ON graphsuppressions (tenantid, subjectid, createdutc);",
+                    "ALTER TABLE audit ADD COLUMN IF NOT EXISTS sequence BIGINT;",
+                    "ALTER TABLE audit ADD COLUMN IF NOT EXISTS previoushash TEXT;",
+                    "ALTER TABLE audit ADD COLUMN IF NOT EXISTS hash TEXT;",
+                    "ALTER TABLE audit ADD COLUMN IF NOT EXISTS sealedutc TEXT;",
+                    "CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_sequence ON audit (sequence);",
+                    "CREATE INDEX IF NOT EXISTS idx_audit_unsealed ON audit (sequence, createdutc, id);",
+                    "ALTER TABLE ingestionjobs ADD COLUMN IF NOT EXISTS sourcesha256 TEXT;"
                 }));
                 return list;
             }

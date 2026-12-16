@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
-function Modal({ title, subtitle, headerExtra, children, footer, onClose, size = '' }) {
+function Modal({ title, ariaLabel, subtitle, headerExtra, children, footer, onClose, size = '' }) {
   const { t } = useTranslation();
   const panelRef = useRef(null);
   // Keep the latest onClose in a ref so the mount effect below can run exactly once. Depending on onClose
@@ -36,7 +36,7 @@ function Modal({ title, subtitle, headerExtra, children, footer, onClose, size =
         className={`modal ${size ? `modal-${size}` : ''}`}
         role="dialog"
         aria-modal="true"
-        aria-label={typeof title === 'string' ? title : undefined}
+        aria-label={ariaLabel || (typeof title === 'string' ? title : undefined)}
         tabIndex={-1}
       >
         <div className="modal-header">

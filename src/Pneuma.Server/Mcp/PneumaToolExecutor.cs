@@ -13,6 +13,7 @@ namespace Pneuma.Server.Mcp
     using Pneuma.Core.Ingestion.Models;
     using Pneuma.Core.Requests;
     using Pneuma.Core.Security;
+    using Pneuma.Server.Routes;
     using Pneuma.Server.Services;
     using Pneuma.Core.Ingestion.Pipeline;
     using Pneuma.Core.Ingestion.Deletion;
@@ -177,8 +178,12 @@ namespace Pneuma.Server.Mcp
         {
             string id = McpJsonRpc.GetStringArgument(arguments, "id");
             if (String.IsNullOrEmpty(id)) return ToolInvocationResult.Fail("'id' is required.");
+            TemporalPeriod? asOf = null;
+            string asOfRaw = McpJsonRpc.GetTextArgument(arguments, "asOf");
+            if (!String.IsNullOrWhiteSpace(asOfRaw) && !TemporalPeriod.TryParsePoint(asOfRaw, out asOf)) return ToolInvocationResult.Fail(RouteHelper.AsOfError);
 
-            List<GraphNode> neighbors = await (await _GraphFactory.ForTenantAsync(tenantId, token).ConfigureAwait(false)).GetNeighborsAsync(id, token).ConfigureAwait(false);
+            IGraphRepository graph = await _GraphFactory.ForTenantAsync(tenantId, token).ConfigureAwait(false);
+            List<GraphNode> neighbors = await GraphExplorerService.ReadNeighborsAsync(graph, id, asOf, token).ConfigureAwait(false);
             List<object> summaries = new List<object>();
             foreach (GraphNode neighbor in neighbors)
             {

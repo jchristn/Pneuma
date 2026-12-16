@@ -50,6 +50,8 @@ Response envelope:
 | GET | `/` | none | Server banner |
 | HEAD | `/` | none | Liveness |
 | GET | `/v1.0/api/health` | none | Health check → `{ status, serviceName, version, timeUtc }` |
+| GET | `/v1.0/api/health/live` | none | Liveness probe: `200 { status: "live", instance }` while the process runs |
+| GET | `/v1.0/api/health/ready` | none | Readiness probe: `200 { status: "ready", instance }` once startup has finished and the database answers `SELECT 1`; otherwise `503 { status: "starting" \| "unavailable", reason, instance }` |
 | GET | `/openapi.json` | none | OpenAPI 3 document |
 
 ## Tokens
@@ -81,7 +83,11 @@ Response envelope:
 
 ## Audit
 
-`GET /v1.0/audit` — recent security events (denials, bypasses, session/RBAC changes), tenant-scoped; admin may pass `?tenantId=`. Returns a paginated `EnumerationResult` (see [Pagination](#pagination-list-endpoints)).
+`GET /v1.0/audit` — recent security events (denials, bypasses, session/RBAC changes, graph edits), tenant-scoped; admin may pass `?tenantId=`. Returns a paginated `EnumerationResult` (see [Pagination](#pagination-list-endpoints)).
+
+**Hash chain.** Every audit record is sealed into a tamper-evident chain shortly after it is written: a background sealer (one replica at a time, under the `audit-chain-sealer` database lease) gives each unsealed record the next `sequence`, the previous record's hash as `previousHash`, and `hash` = SHA-256 over a canonical JSON array of the record's fields, its sequence, and the previous hash (the first record links to 64 zeros). Sealed records carry `sequence`, `previousHash`, `hash`, and `sealedUtc`; records not yet sealed carry nulls. Settings: `Audit.SealerEnabled` (default true), `Audit.SealIntervalSeconds` (5, 1–300), `Audit.SealBatchSize` (500, 10–10000).
+
+`GET /v1.0/audit/verify?fromSequence=&maxRecords=` (system administrators only; the chain spans every tenant) walks the chain in sequence order — at most `maxRecords` (default 10000) from `fromSequence` (default the start) — recomputing every hash and checking every link and sequence gap. Returns `AuditChainVerification`: `{ valid, checked, firstSequence, lastSequence, anchorHash, brokenAtSequence, reason, unsealedCount, truncated, verifiedUtc }`. A record changed after sealing breaks the chain at its own sequence; a deleted record is reported as a gap at the record after it. `truncated` is true when `maxRecords` stopped the walk; continue from `lastSequence + 1` (the walk anchors on the stored hash of the record before `fromSequence`).
 
 ## Request History
 
@@ -239,7 +245,7 @@ fails, the job still completes, records a warning, and the next successful inges
 ## Crawl plans
 
 A crawl plan keeps a subject in sync with a web site, sitemap, GitHub repository, S3, Azure Blob, or Google Cloud Storage bucket, CIFS or NFS share, or server folder; each run is a crawl
-operation. See `CRAWLING.md` for the model and the run lifecycle. Secret settings are write-only: they are stored
+operation. See `docs/CRAWLING.md` for the model and the run lifecycle. Secret settings are write-only: they are stored
 encrypted, never returned (`secretsSet` names them), redacted from request history, and audited by name when they
 change. Permissions: `CrawlPlan` and `CrawlOperation` (Read for GETs, Write for create and replace, Delete for delete,
 Execute for test, preview, start, stop, and confirming deletions).
@@ -301,7 +307,7 @@ coverage check asks).
 ## Ontologies
 
 Governed, versioned ontologies: node types, edge types, constraint rules, and a taxonomy that subjects classify into.
-See [`ONTOLOGY.md`](ONTOLOGY.md) for the model, scoping, and behavior. Ontologies are tenant-scoped. Permissions:
+See [`docs/ONTOLOGY.md`](docs/ONTOLOGY.md) for the model, scoping, and behavior. Ontologies are tenant-scoped. Permissions:
 `Ontology` Read for GETs, Write for create, edit, propose, and import, Delete for deletes, and Execute for approve and
 retire. Subject-facing routes use `Subject` Read (view, violations, operations, graph export) and Update (pin, release,
 dismiss, start an operation, clear the cache). A failed ontology call returns the usual error body plus `problems`,
@@ -395,8 +401,82 @@ Server configuration, restricted to the **system administrator** (`isAdmin`). No
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/v1.0/graph/nodes/{id}` | Node contents |
-| GET | `/v1.0/graph/nodes/{id}/neighbors` | Adjacent nodes |
-| GET | `/v1.0/graph/nodes/{id}/edges` | Relationships (edges) for the node |
+| GET | `/v1.0/graph/nodes/{id}/neighbors?asOf=` | Adjacent nodes. With `asOf`, only neighbors joined by a relationship valid then (see [Temporal facts](#temporal-facts)) |
+| GET | `/v1.0/graph/nodes/{id}/edges?asOf=` | Relationships (edges) for the node. With `asOf`, only those valid then |
+
+## Graph explorer and editor
+
+Explore a subject's knowledge graph and correct it by hand. Authorization uses the `GraphNode` resource **with the subject as the resource id**, so a role assigned for one subject covers that subject's graph only: `Read` for every read, `Write` for create, update, revert, and lifting a suppression, `Delete` for deletes. (`Write` is shorthand for Create + Update + Delete, so the built-in `Editor` and `GraphAdmin` roles can delete; `Viewer` can only read. A custom role granting Create and Update without Delete edits without deleting.) System and tenant administrators bypass as usual. The subject of a node is its `subjectId` tag; the subject of an edge is that of its source node.
+
+**Reads**
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/v1.0/subjects/{id}/graph/nodes?type=&q=&includeSystem=&skip=&maxResults=` | A page of the subject's nodes ordered by name. `type` filters by node type, `q` matches name or canonical name (case-insensitive), and system nodes (`Source`, `Cell`, `Chunk`, `CommunitySummary`) are hidden unless `includeSystem=true`. At most `Graph.MaxEnumerateNodes` (default 5000) nodes are considered. |
+| GET | `/v1.0/subjects/{id}/graph/types` | Node counts by type → `{ subjectId, nodeTypes: [{ type, count }], truncated }` |
+| GET | `/v1.0/graph/nodes/{id}/subgraph?depth=&maxNodes=&maxEdges=&asOf=` | The neighborhood of a node (depth 1–3, default 1; up to 100 nodes and 300 edges by default), kept to the node's subject → `GraphSubgraph { nodes, edges }`. With `asOf`, only relationships valid then are kept, and nodes the start can no longer reach through them are dropped |
+| GET | `/v1.0/graph/path?from=&to=&maxDepth=&asOf=` | The shortest path between two nodes of one subject, ignoring edge direction (maxDepth 1–6, default 4; at most `Graph.MaxPathVisited` nodes are visited) → `{ found, nodes, edges, visited }`. With `asOf`, only relationships valid then are followed |
+| GET | `/v1.0/graph/nodes/{id}/provenance` | Where a node came from: `{ nodeId, curated, sources: [{ nodeId, name, url, linkId, jobId, sha256 }], excerpts: [{ nodeId, sourceNodeId, text }] }` (at most five excerpts, taken from the cells that mention the node) |
+
+**Edits.** Every change is recorded as a `GraphEdit` (id prefix `gedit_`) with the element's state before and after, the user, and the optional reason, and is written to the audit log as a `GraphEdit` event. A node or edge created or changed by hand is marked **curated** (tags `curated`, `curatedBy`, `curatedUtc`, `lastEditId`): deleting the ingestion job that first asserted it leaves it in place, and when ingestion re-asserts a curated edge it counts as corroboration without moving the confidence or weight.
+
+| Method | Path | Body | Result |
+|--------|------|------|--------|
+| POST | `/v1.0/graph/nodes` | `{ subjectId, nodeType, name, canonicalName?, content?, labels?, tags?, reason? }` | `201` the node |
+| PUT | `/v1.0/graph/nodes/{id}` | `{ nodeType?, name?, canonicalName?, content?, labels?, tags?, reason? }` — omitted fields keep their value; `tags` replaces the user tags | `200` the node |
+| DELETE | `/v1.0/graph/nodes/{id}?suppress=true&reason=` | — | `200` the delete edit; the node's edges go with it |
+| POST | `/v1.0/graph/edges` | `{ fromNodeId, toNodeId, edgeType, confidence?, validFrom?, validTo?, tags?, reason? }` | `201` the edge |
+| PUT | `/v1.0/graph/edges/{id}` | `{ edgeType?, confidence?, validFrom?, validTo?, tags?, reason? }` — an empty string clears a valid-time bound | `200` the edge |
+| DELETE | `/v1.0/graph/edges/{id}?suppress=true&reason=` | — | `200` the delete edit |
+
+Rules: `nodeType`, `name`, and `edgeType` are required and bounded; tags whose keys Pneuma manages (`tenantId`, `subjectId`, `nodeType`, `canonicalName`, `assertedByJob`, `sourceId`, `confidence`, `curated`, `sha256`, and the like) are refused with `400 ReservedTag`; system nodes and the structural edges `DERIVED_FROM_SOURCE`, `HAS_CELL`, and `HAS_CHUNK` cannot be created (`400`) or changed or deleted (`409 SystemNode` / `409 SystemEdge`); both ends of an edge must belong to the same subject (`400 CrossSubject`); a node with the same type and canonical name, or an edge with the same ends and type and an overlapping valid period, already existing is `409 Duplicate`; `validFrom` and `validTo` must be `YYYY`, `YYYY-MM`, or `YYYY-MM-DD` with `validFrom` not after `validTo` (`400`).
+
+#### Temporal facts
+
+A relationship can carry its **valid time**: when it was true, as the source states it. These edge tags are managed by
+Pneuma (refused in `tags`, set through `validFrom` and `validTo` in the editor):
+
+| Tag | Meaning |
+|---|---|
+| `validFrom` | When the relationship began: `YYYY`, `YYYY-MM`, or `YYYY-MM-DD`, at the precision the source gives. Missing = open. |
+| `validTo` | When it ended, inclusive, same format. Missing = still true (or unknown). |
+| `observedUtc` | When Pneuma first recorded the relationship (ISO-8601 UTC). |
+| `supersededBy` | The edge that replaced this one under a `OneAtATime` ontology rule. |
+
+A bound denotes its whole period: `validFrom=1914` starts on 1914-01-01 and `validTo=1939` ends on 1939-12-31.
+
+- **Extraction.** The classifier sets `validFrom` and `validTo` only when the text says when a relationship began or
+  ended (the `ontology.classify.format` prompt asks for them; an unedited stored copy of the earlier format is upgraded on
+  start). A value that is not a valid partial date is dropped, and reversed bounds are both dropped.
+- **Re-assertion.** A relationship asserted again (same ends and type) consolidates into an existing edge only when
+  their periods overlap or either is undated; the existing edge's missing bounds are filled. Separate periods become
+  separate edges.
+- **Supersession.** Under a `OneAtATime` rule ([ontology rules](docs/ONTOLOGY.md#rules)), a dated, open relationship
+  closes the older open relationship of the same type from the same node: its `validTo` becomes the newer one's
+  `validFrom`, and `supersededBy` names the newer edge. A relationship that arrives after a later one is closed at the
+  later one's start instead. Undated relationships close nothing, and curated edges are never closed by ingestion. The
+  count is `pneuma_graph_relationships_superseded_total`.
+- **`asOf`.** The subgraph, path, edges, and neighbors routes (and the matching MCP tools) take `asOf`
+  (`YYYY`, `YYYY-MM`, or `YYYY-MM-DD`) and keep only relationships whose period overlaps it. Undated relationships always
+  pass; without `asOf` everything is returned, closed relationships included. An invalid `asOf` is `400`. Because both
+  bounds are inclusive, a head replaced in 1939 and their successor both show for `asOf=1939`; a finer `asOf` separates
+  them when the sources are precise enough.
+
+**Suppressions.** Deleting with `suppress=true` (the default) records a `GraphSuppression` (id prefix `gsup_`): a suppressed node (type and canonical name, matched without regard to case) or edge (source, target, and type) is skipped by every later ingestion of the subject, and the skip is counted in `pneuma_graph_suppressed_candidates_total`. Creating the same node or edge by hand lifts the matching suppression.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/v1.0/subjects/{id}/graph/edits?entityId=&skip=&maxResults=` | The subject's edits, newest first (optionally of one element) |
+| GET | `/v1.0/graph/edits/{id}` | One edit |
+| POST | `/v1.0/graph/edits/{id}/revert` | `{ reason? }` → the revert edit. Only the latest open edit of an element can be reverted (`409 Superseded` otherwise); a revert cannot itself be reverted (`409 NotRevertible`); reverting twice is `409 AlreadyReverted`. Reverting a delete re-creates the node (with a new id) and the edges whose other end still exists, and removes the delete's suppression. |
+| GET | `/v1.0/subjects/{id}/graph/suppressions?skip=&maxResults=` | The subject's suppressions |
+| DELETE | `/v1.0/graph/suppressions/{id}` | Lift a suppression → `204` |
+
+Deleting a subject or tenant deletes its edits and suppressions.
+
+## Provenance
+
+At ingestion the SHA-256 of a source's bytes is stored on the job (`sourceSha256`) and on its `Source` node (tag `sha256`). `POST /v1.0/subjects/{id}/provenance/verify?skip=&maxResults=` (Subject Read) re-reads a page of the subject's completed jobs (newest first; default 50, at most 500) from the blob store and compares the three hashes → `SourceVerificationReport { subjectId, checked, matched, mismatched, missing, notRecorded, totalRecords, skip, maxResults, endOfResults, results: [{ jobId, linkId, sourceUrl, sourceNodeId, status, recordedSha256, actualSha256, graphSha256 }] }`. `status` is `Match`, `Mismatch` (the stored source or the graph no longer agrees with what was ingested), `MissingBlob`, `MissingNode`, or `NotRecorded` (ingested before hashes were recorded). It is a POST because it does real work. See [Audit](#audit) for the audit hash chain.
 
 ## Collections
 

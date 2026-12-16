@@ -1,0 +1,7 @@
+{{- if and (eq (include "pneuma.server.diskBlobs" .) "true") .Values.server.persistence.blobs.enabled (not .Values.server.persistence.blobs.existingClaim) }}
+{{ include "pneuma.pvc" (dict "root" $ "component" "server" "name" "blobs" "persistence" .Values.server.persistence.blobs) }}
+{{- end }}
+{{- if and .Values.server.persistence.logs.enabled (not .Values.server.persistence.logs.existingClaim) }}
+---
+{{ include "pneuma.pvc" (dict "root" $ "component" "server" "name" "logs" "persistence" .Values.server.persistence.logs) }}
+{{- end }}

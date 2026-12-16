@@ -8,6 +8,9 @@ namespace Pneuma.Core.Database.SqlServer.Queries
     /// </summary>
     internal static class SqlServerSchema
     {
+        /// <summary>Bootstrap statement for the leases table, run before migrations so they can be applied under a lease.</summary>
+        internal const string LeasesTable = "IF OBJECT_ID(N'dbo.leases', N'U') IS NULL CREATE TABLE dbo.leases (name NVARCHAR(128) PRIMARY KEY, holder NVARCHAR(256) NOT NULL, expiresutc NVARCHAR(32) NOT NULL, updatedutc NVARCHAR(32) NOT NULL);";
+
         /// <summary>
         /// All schema migrations in version order.
         /// </summary>
@@ -292,6 +295,21 @@ namespace Pneuma.Core.Database.SqlServer.Queries
                 list.Add(new SchemaMigration(37, "Add link file name", new List<string>
                 {
                     "IF COL_LENGTH('dbo.subjectlinks', 'filename') IS NULL ALTER TABLE dbo.subjectlinks ADD filename NVARCHAR(256);"
+                }));
+                list.Add(new SchemaMigration(38, "Add graph curation edits and suppressions, the audit hash chain, and job source hashes", new List<string>
+                {
+                    "IF OBJECT_ID(N'dbo.graphedits', N'U') IS NULL CREATE TABLE dbo.graphedits (id NVARCHAR(64) PRIMARY KEY, tenantid NVARCHAR(64) NOT NULL, subjectid NVARCHAR(64) NOT NULL, entitykind NVARCHAR(16) NOT NULL, entityid NVARCHAR(128) NOT NULL, operation NVARCHAR(16) NOT NULL, beforejson NVARCHAR(MAX), afterjson NVARCHAR(MAX), reason NVARCHAR(MAX), userid NVARCHAR(64), revertseditid NVARCHAR(64), revertedbyeditid NVARCHAR(64), createdutc NVARCHAR(32) NOT NULL);",
+                    "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_graphedits_tenant_subject' AND object_id = OBJECT_ID(N'dbo.graphedits')) CREATE INDEX idx_graphedits_tenant_subject ON dbo.graphedits (tenantid, subjectid, createdutc);",
+                    "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_graphedits_tenant_entity' AND object_id = OBJECT_ID(N'dbo.graphedits')) CREATE INDEX idx_graphedits_tenant_entity ON dbo.graphedits (tenantid, entityid, createdutc);",
+                    "IF OBJECT_ID(N'dbo.graphsuppressions', N'U') IS NULL CREATE TABLE dbo.graphsuppressions (id NVARCHAR(64) PRIMARY KEY, tenantid NVARCHAR(64) NOT NULL, subjectid NVARCHAR(64) NOT NULL, entitykind NVARCHAR(16) NOT NULL, nodetype NVARCHAR(256), canonicalname NVARCHAR(512), fromnodeid NVARCHAR(128), tonodeid NVARCHAR(128), edgetype NVARCHAR(256), editid NVARCHAR(64), createdbyuserid NVARCHAR(64), createdutc NVARCHAR(32) NOT NULL);",
+                    "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_graphsuppressions_tenant_subject' AND object_id = OBJECT_ID(N'dbo.graphsuppressions')) CREATE INDEX idx_graphsuppressions_tenant_subject ON dbo.graphsuppressions (tenantid, subjectid, createdutc);",
+                    "IF COL_LENGTH('dbo.audit', 'sequence') IS NULL ALTER TABLE dbo.audit ADD sequence BIGINT NULL;",
+                    "IF COL_LENGTH('dbo.audit', 'previoushash') IS NULL ALTER TABLE dbo.audit ADD previoushash NVARCHAR(64) NULL;",
+                    "IF COL_LENGTH('dbo.audit', 'hash') IS NULL ALTER TABLE dbo.audit ADD hash NVARCHAR(64) NULL;",
+                    "IF COL_LENGTH('dbo.audit', 'sealedutc') IS NULL ALTER TABLE dbo.audit ADD sealedutc NVARCHAR(32) NULL;",
+                    "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_audit_sequence' AND object_id = OBJECT_ID(N'dbo.audit')) CREATE UNIQUE INDEX idx_audit_sequence ON dbo.audit (sequence) WHERE sequence IS NOT NULL;",
+                    "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_audit_unsealed' AND object_id = OBJECT_ID(N'dbo.audit')) CREATE INDEX idx_audit_unsealed ON dbo.audit (sequence, createdutc, id);",
+                    "IF COL_LENGTH('dbo.ingestionjobs', 'sourcesha256') IS NULL ALTER TABLE dbo.ingestionjobs ADD sourcesha256 NVARCHAR(64) NULL;"
                 }));
                 return list;
             }

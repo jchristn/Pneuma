@@ -247,6 +247,7 @@ namespace Pneuma.Server
                 };
                 AppDomain.CurrentDomain.ProcessExit += (sender, e) => quit.Set();
 
+                server.StartupComplete = true;
                 logging.Info("[Bootstrapper] running; press Ctrl+C to stop");
                 quit.Wait();
 

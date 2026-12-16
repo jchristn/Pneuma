@@ -121,6 +121,26 @@ namespace Pneuma.Core.Ingestion.Graph
         public const string TagTaxonomyConcept = "taxonomyConcept";
         /// <summary>The ontology version an element was checked against when it was asserted.</summary>
         public const string TagOntologyVersion = "ontologyVersion";
+        /// <summary>"true" when a person created or changed the element; curated elements survive job deletion and re-ingestion.</summary>
+        public const string TagCurated = "curated";
+        /// <summary>The <see cref="TagCurated"/> value that marks a curated element.</summary>
+        public const string CuratedTrue = "true";
+        /// <summary>The user who last created or changed a curated element.</summary>
+        public const string TagCuratedBy = "curatedBy";
+        /// <summary>When a curated element was last created or changed (ISO-8601 UTC).</summary>
+        public const string TagCuratedUtc = "curatedUtc";
+        /// <summary>The identifier of the last graph edit that touched a curated element.</summary>
+        public const string TagLastEditId = "lastEditId";
+        /// <summary>SHA-256 (lowercase hex) of the source bytes, on Source nodes.</summary>
+        public const string TagSha256 = "sha256";
+        /// <summary>When a relationship became true, as the source states it (<c>YYYY</c>, <c>YYYY-MM</c>, or <c>YYYY-MM-DD</c>).</summary>
+        public const string TagValidFrom = "validFrom";
+        /// <summary>When a relationship stopped being true (inclusive, same format as <see cref="TagValidFrom"/>).</summary>
+        public const string TagValidTo = "validTo";
+        /// <summary>When Pneuma first recorded a relationship (ISO-8601 UTC).</summary>
+        public const string TagObservedUtc = "observedUtc";
+        /// <summary>The relationship that replaced this one under a one-at-a-time ontology rule.</summary>
+        public const string TagSupersededBy = "supersededBy";
 
         #endregion
 

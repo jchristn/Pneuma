@@ -3,7 +3,7 @@ set -euo pipefail
 
 if [ -z "${1:-}" ]; then
     echo "Usage: build-user-ui.sh <tag>"
-    echo "Example: build-user-ui.sh v0.1.0"
+    echo "Example: build-user-ui.sh v0.2.0"
     exit 1
 fi
 

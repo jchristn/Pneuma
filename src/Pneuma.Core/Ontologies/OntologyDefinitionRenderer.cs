@@ -81,16 +81,25 @@ namespace Pneuma.Core.Ontologies
             return String.IsNullOrWhiteSpace(description) ? String.Empty : ": " + description!.Trim();
         }
 
+        private static string Article(string? word)
+        {
+            if (String.IsNullOrEmpty(word)) return "A";
+            return "AEIOUaeiou".IndexOf(word[0]) >= 0 ? "An" : "A";
+        }
+
         private static string? Constraint(OntologyRule rule)
         {
             switch (rule.RuleType)
             {
                 case OntologyRuleTypeEnum.MaxOutgoing:
-                    return "A " + rule.NodeType + " has at most " + rule.MaxCount.ToString(CultureInfo.InvariantCulture) + " " + rule.EdgeType + " relationship" + (rule.MaxCount == 1 ? "." : "s.");
+                    return Article(rule.NodeType) + " " + rule.NodeType + " has at most " + rule.MaxCount.ToString(CultureInfo.InvariantCulture) + " " + rule.EdgeType + " relationship" + (rule.MaxCount == 1 ? "" : "s") + " at a time.";
+                case OntologyRuleTypeEnum.OneAtATime:
+                    return (String.IsNullOrWhiteSpace(rule.NodeType) ? "A node" : Article(rule.NodeType) + " " + rule.NodeType) + " has one " + rule.EdgeType +
+                        " relationship at a time; when the source says when one began or ended, give validFrom and validTo.";
                 case OntologyRuleTypeEnum.RequiredField:
                     return "Every " + rule.NodeType + " must have " + FieldWords(rule.Field) + ".";
                 case OntologyRuleTypeEnum.NamePattern:
-                    return "A " + rule.NodeType + " name must match the pattern " + rule.Pattern + ".";
+                    return Article(rule.NodeType) + " " + rule.NodeType + " name must match the pattern " + rule.Pattern + ".";
                 case OntologyRuleTypeEnum.MinConfidence:
                     string what = String.IsNullOrWhiteSpace(rule.NodeType) ? rule.EdgeType + " relationship" : rule.NodeType;
                     return "Only assert a " + what + " with confidence of at least " + rule.MinConfidence.ToString("0.##", CultureInfo.InvariantCulture) + ".";

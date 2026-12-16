@@ -1,0 +1,57 @@
+Pneuma {{ .Chart.AppVersion }} is installed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+Watch the pods start (the server waits for its dependencies, then runs migrations):
+
+  kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }} -w
+
+{{- if .Values.ingress.enabled }}
+
+Ingress hosts:
+{{- with .Values.ingress.hosts.api }}
+  API:               http(s)://{{ . }}
+{{- end }}
+{{- with .Values.ingress.hosts.admin }}
+  Admin dashboard:   http(s)://{{ . }}
+{{- end }}
+{{- with .Values.ingress.hosts.subject }}
+  Subject dashboard: http(s)://{{ . }}
+{{- end }}
+{{- with .Values.ingress.hosts.user }}
+  User dashboard:    http(s)://{{ . }}
+{{- end }}
+
+On the dashboard login page, set the server URL to the API host above.
+{{- else }}
+
+Reach the stack with port-forwards (same local ports as docker/PORTS.md):
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "pneuma.componentName" (dict "root" $ "component" "server") }} 8080:{{ .Values.server.service.port }}
+{{- if .Values.dashboards.admin.enabled }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "pneuma.componentName" (dict "root" $ "component" "admin-ui") }} 3010:{{ .Values.dashboards.service.port }}
+{{- end }}
+{{- if .Values.dashboards.subject.enabled }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "pneuma.componentName" (dict "root" $ "component" "subject-ui") }} 3011:{{ .Values.dashboards.service.port }}
+{{- end }}
+{{- if .Values.dashboards.user.enabled }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "pneuma.componentName" (dict "root" $ "component" "user-ui") }} 3012:{{ .Values.dashboards.service.port }}
+{{- end }}
+
+or run minikube/port-forward.sh (port-forward.bat on Windows) from the repository, which forwards every
+service the release has.
+
+Then open http://localhost:3010 (admin), http://localhost:3011 (subject), or http://localhost:3012 (user).
+The dashboards call the API from the browser at http://localhost:8080 (the login page default).
+{{- end }}
+
+Login: {{ .Values.server.config.seed.adminEmail }} with the password in secrets.adminPassword.
+Admin API key: the first entry of secrets.adminApiKeys.
+{{- if or (eq .Values.secrets.adminPassword "password") (has "pneumaadmin" .Values.secrets.adminApiKeys) (eq .Values.secrets.tokenSigningKey "pneuma-development-signing-key-change-me-please-0001") }}
+
+WARNING: default credentials are in use (secrets.*). Change them before exposing this release.
+{{- end }}
+{{- if .Values.postgres.enabled }}
+
+The bundled Postgres is for evaluation. For production, set postgres.enabled=false and externalDatabase.*.
+{{- end }}
+
+Health: GET /v1.0/api/health/live and /v1.0/api/health/ready on the server. See docs/KUBERNETES.md.

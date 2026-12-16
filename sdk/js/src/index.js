@@ -185,6 +185,31 @@ export class PneumaClient {
         return this.request('GET', '/v1.0/api/health', { auth: false });
     }
 
+    /**
+     * Liveness probe.
+     * @returns {Promise<{ status: string }>} `{ status: 'live' }`
+     */
+    healthLive() {
+        return this.request('GET', '/v1.0/api/health/live', { auth: false });
+    }
+
+    /**
+     * Readiness probe. A 503 (not ready) does not throw; its body is returned instead.
+     * @returns {Promise<{ status: string, reason?: string }>} `{ status: 'ready' }`, or
+     *   `{ status: 'starting'|'unavailable', reason }` when the server answered 503.
+     * @throws {PneumaError} On statuses other than 2xx and 503.
+     */
+    async healthReady() {
+        try {
+            return await this.request('GET', '/v1.0/api/health/ready', { auth: false });
+        } catch (err) {
+            if (err instanceof PneumaError && err.status === 503) {
+                return err.body && typeof err.body === 'object' ? err.body : { status: 'unavailable', reason: null };
+            }
+            throw err;
+        }
+    }
+
     // ==================== Tokens ====================
 
     /**
@@ -417,6 +442,16 @@ export class PneumaClient {
      */
     listAudit(tenantId, options = {}) {
         return this.request('GET', '/v1.0/audit', { query: { tenantId, ...options } });
+    }
+
+    /**
+     * Verify the tamper-evident audit hash chain (system administrator). Audit records carry
+     * `sequence`, `previousHash`, `hash`, and `sealedUtc`.
+     * @param {object} [options] `{ fromSequence, maxRecords }` (maxRecords defaults to 10000 server-side)
+     * @returns {Promise<object>} `{ valid, checked, firstSequence, lastSequence, anchorHash, brokenAtSequence, reason, unsealedCount }`
+     */
+    verifyAuditChain(options = {}) {
+        return this.request('GET', '/v1.0/audit/verify', { query: options });
     }
 
     // ==================== Subjects ====================
@@ -1216,14 +1251,179 @@ export class PneumaClient {
         return this.request('GET', `/v1.0/graph/nodes/${encodeURIComponent(id)}`);
     }
 
-    /** @param {string} id @returns {Promise<object>} */
-    getNeighbors(id) {
-        return this.request('GET', `/v1.0/graph/nodes/${encodeURIComponent(id)}/neighbors`);
+    /**
+     * @param {string} id
+     * @param {string} [asOf] date (YYYY, YYYY-MM, or YYYY-MM-DD): only neighbors joined by a relationship valid then
+     * @returns {Promise<object>}
+     */
+    getNeighbors(id, asOf) {
+        return this.request('GET', `/v1.0/graph/nodes/${encodeURIComponent(id)}/neighbors`, { query: { asOf } });
     }
 
-    /** @param {string} id @returns {Promise<object>} */
-    getEdges(id) {
-        return this.request('GET', `/v1.0/graph/nodes/${encodeURIComponent(id)}/edges`);
+    /**
+     * @param {string} id
+     * @param {string} [asOf] date (YYYY, YYYY-MM, or YYYY-MM-DD): only relationships valid then (undated ones always count)
+     * @returns {Promise<object>}
+     */
+    getEdges(id, asOf) {
+        return this.request('GET', `/v1.0/graph/nodes/${encodeURIComponent(id)}/edges`, { query: { asOf } });
+    }
+
+    // ---- Graph explorer ----
+
+    /**
+     * List a subject's graph nodes, sorted by name. System node types are left out unless `includeSystem` is true.
+     * @param {string} subjectId
+     * @param {object} [options] `{ type, q, includeSystem, skip, maxResults }`
+     * @returns {Promise<object>} EnumerationResult envelope of GraphNode; records are in `.objects`.
+     */
+    listSubjectGraphNodes(subjectId, options = {}) {
+        return this.request('GET', `/v1.0/subjects/${encodeURIComponent(subjectId)}/graph/nodes`, { query: options });
+    }
+
+    /** The node types in a subject's graph, with counts. @param {string} subjectId @returns {Promise<object>} `{ subjectId, nodeTypes: [{ type, count }], truncated }` */
+    getSubjectGraphTypes(subjectId) {
+        return this.request('GET', `/v1.0/subjects/${encodeURIComponent(subjectId)}/graph/types`);
+    }
+
+    /**
+     * The nodes and edges around a node.
+     * @param {string} id node id
+     * @param {object} [options] `{ depth = 1, maxNodes = 100, maxEdges = 300, asOf }`; `asOf` (YYYY, YYYY-MM, or YYYY-MM-DD) keeps only relationships valid then
+     * @returns {Promise<{ nodes: object[], edges: object[] }>}
+     */
+    getGraphSubgraph(id, options = {}) {
+        return this.request('GET', `/v1.0/graph/nodes/${encodeURIComponent(id)}/subgraph`, { query: options });
+    }
+
+    /**
+     * The shortest undirected path between two nodes.
+     * @param {string} from node id @param {string} to node id @param {number} [maxDepth=4]
+     * @param {string} [asOf] date (YYYY, YYYY-MM, or YYYY-MM-DD): follow only relationships valid then
+     * @returns {Promise<{ found: boolean, nodes: object[], edges: object[], visited: number }>}
+     */
+    findGraphPath(from, to, maxDepth = 4, asOf) {
+        return this.request('GET', '/v1.0/graph/path', { query: { from, to, maxDepth, asOf } });
+    }
+
+    /**
+     * Where a node came from: its sources and up to five excerpts that mention it.
+     * @param {string} id node id
+     * @returns {Promise<object>} `{ nodeId, curated, sources: [{ nodeId, name, url, linkId, jobId, sha256 }], excerpts: [{ nodeId, sourceNodeId, text }] }`
+     */
+    getGraphNodeProvenance(id) {
+        return this.request('GET', `/v1.0/graph/nodes/${encodeURIComponent(id)}/provenance`);
+    }
+
+    // ---- Graph curation ----
+
+    /**
+     * Create a curated node (201).
+     * @param {{ subjectId: string, nodeType: string, name: string, canonicalName?: string, content?: string, labels?: string[], tags?: object, reason?: string }} node
+     * @returns {Promise<object>} GraphNode
+     */
+    createGraphNode(node) {
+        return this.request('POST', '/v1.0/graph/nodes', { body: node });
+    }
+
+    /**
+     * Update a node. Omitted fields keep their value; `tags` replaces the non-reserved tags.
+     * @param {string} id
+     * @param {{ nodeType?: string, name?: string, canonicalName?: string, content?: string, labels?: string[], tags?: object, reason?: string }} update
+     * @returns {Promise<object>} GraphNode
+     */
+    updateGraphNode(id, update) {
+        return this.request('PUT', `/v1.0/graph/nodes/${encodeURIComponent(id)}`, { body: update });
+    }
+
+    /**
+     * Delete a node and its edges. With `suppress` (default true, as on the server), re-ingestion does not recreate it.
+     * @param {string} id @param {{ suppress?: boolean, reason?: string }} [options]
+     * @returns {Promise<object>} the delete GraphEdit
+     */
+    deleteGraphNode(id, { suppress = true, reason } = {}) {
+        return this.request('DELETE', `/v1.0/graph/nodes/${encodeURIComponent(id)}`, { query: { suppress, reason } });
+    }
+
+    /**
+     * Create a curated edge (201).
+     * @param {{ fromNodeId: string, toNodeId: string, edgeType: string, confidence?: number, validFrom?: string, validTo?: string, tags?: object, reason?: string }} edge
+     * `validFrom`/`validTo` are dates (YYYY, YYYY-MM, or YYYY-MM-DD) bounding when the relationship held.
+     * @returns {Promise<object>} GraphEdge
+     */
+    createGraphEdge(edge) {
+        return this.request('POST', '/v1.0/graph/edges', { body: edge });
+    }
+
+    /**
+     * Update an edge. Omitted fields keep their value.
+     * @param {string} id @param {{ edgeType?: string, confidence?: number, validFrom?: string, validTo?: string, tags?: object, reason?: string }} update
+     * An empty string for `validFrom` or `validTo` clears that bound.
+     * @returns {Promise<object>} GraphEdge
+     */
+    updateGraphEdge(id, update) {
+        return this.request('PUT', `/v1.0/graph/edges/${encodeURIComponent(id)}`, { body: update });
+    }
+
+    /**
+     * Delete an edge. With `suppress` (default true, as on the server), re-ingestion does not recreate it.
+     * @param {string} id @param {{ suppress?: boolean, reason?: string }} [options]
+     * @returns {Promise<object>} the delete GraphEdit
+     */
+    deleteGraphEdge(id, { suppress = true, reason } = {}) {
+        return this.request('DELETE', `/v1.0/graph/edges/${encodeURIComponent(id)}`, { query: { suppress, reason } });
+    }
+
+    /**
+     * A subject's graph edits, newest first. GraphEdit: `{ id, tenantId, subjectId, entityKind: 'Node'|'Edge', entityId,
+     * operation: 'Create'|'Update'|'Delete', beforeJson, afterJson, reason, userId, revertsEditId, revertedByEditId, createdUtc }`.
+     * @param {string} subjectId @param {object} [options] `{ entityId, skip, maxResults }`
+     * @returns {Promise<object>} EnumerationResult envelope; records are in `.objects`.
+     */
+    listGraphEdits(subjectId, options = {}) {
+        return this.request('GET', `/v1.0/subjects/${encodeURIComponent(subjectId)}/graph/edits`, { query: options });
+    }
+
+    /** One graph edit. @param {string} id @returns {Promise<object>} GraphEdit */
+    getGraphEdit(id) {
+        return this.request('GET', `/v1.0/graph/edits/${encodeURIComponent(id)}`);
+    }
+
+    /**
+     * Revert a graph edit (409 when already reverted or superseded).
+     * @param {string} id @param {string} [reason]
+     * @returns {Promise<object>} the reverting GraphEdit
+     */
+    revertGraphEdit(id, reason) {
+        return this.request('POST', `/v1.0/graph/edits/${encodeURIComponent(id)}/revert`, { body: reason === undefined ? {} : { reason } });
+    }
+
+    /**
+     * A subject's graph suppressions. GraphSuppression: `{ id, tenantId, subjectId, entityKind, nodeType, canonicalName,
+     * fromNodeId, toNodeId, edgeType, editId, createdByUserId, createdUtc }`.
+     * @param {string} subjectId @param {object} [options] `{ skip, maxResults }`
+     * @returns {Promise<object>} EnumerationResult envelope; records are in `.objects`.
+     */
+    listGraphSuppressions(subjectId, options = {}) {
+        return this.request('GET', `/v1.0/subjects/${encodeURIComponent(subjectId)}/graph/suppressions`, { query: options });
+    }
+
+    /** Lift a suppression (204). @param {string} id @returns {Promise<null>} */
+    deleteGraphSuppression(id) {
+        return this.request('DELETE', `/v1.0/graph/suppressions/${encodeURIComponent(id)}`);
+    }
+
+    // ---- Provenance ----
+
+    /**
+     * Verify a page of a subject's completed jobs (newest first) against their recorded SHA-256 hashes.
+     * @param {string} subjectId @param {object} [options] `{ skip = 0, maxResults = 50 }`
+     * @returns {Promise<object>} `{ subjectId, checked, matched, mismatched, missing, notRecorded, skip, maxResults, endOfResults,
+     *   results: [{ jobId, linkId, sourceUrl, sourceNodeId, recordedSha256, graphSha256, actualSha256,
+     *   status: 'Match'|'Mismatch'|'MissingBlob'|'MissingNode'|'NotRecorded' }] }`
+     */
+    verifySubjectProvenance(subjectId, options = {}) {
+        return this.request('POST', `/v1.0/subjects/${encodeURIComponent(subjectId)}/provenance/verify`, { query: options });
     }
 
     // ==================== Settings ====================

@@ -1,6 +1,6 @@
 // Shared constants and helpers for the ontology views (tenant ontologies, versions, and a subject's use of one).
 
-export const RULE_TYPES = ['EdgeEndpoints', 'MaxOutgoing', 'RequiredField', 'NamePattern', 'MinConfidence'];
+export const RULE_TYPES = ['EdgeEndpoints', 'MaxOutgoing', 'OneAtATime', 'RequiredField', 'NamePattern', 'MinConfidence'];
 export const RULE_ACTIONS = ['Warn', 'Drop', 'Quarantine', 'Reverse'];
 export const UNDECLARED_ACTIONS = ['Allow', 'Warn', 'Drop', 'Quarantine'];
 export const NODE_FIELDS = ['Content', 'Rights', 'Authority', 'CanonicalName'];
@@ -11,10 +11,33 @@ export const GRAPH_FORMATS = ['json', 'jsonld', 'turtle', 'graphml'];
 export const RULE_FIELDS = {
   EdgeEndpoints: ['edgeType', 'fromNodeType', 'toNodeType'],
   MaxOutgoing: ['nodeType', 'edgeType', 'maxCount'],
+  OneAtATime: ['nodeType', 'edgeType'],
   RequiredField: ['nodeType', 'field'],
   NamePattern: ['nodeType', 'pattern'],
   MinConfidence: ['nodeType', 'edgeType', 'minConfidence']
 };
+
+// Fields the editor flags when left blank (the server checks the rest of each rule).
+export const REQUIRED_RULE_FIELDS = {
+  OneAtATime: ['edgeType']
+};
+
+// Rule types that take no action: a OneAtATime rule closes the older relationship when a newer dated one
+// arrives, so there is nothing to warn, drop, or quarantine.
+export const RULE_TYPES_WITHOUT_ACTION = ['OneAtATime'];
+
+export function ruleUsesAction(ruleType) {
+  return !RULE_TYPES_WITHOUT_ACTION.includes(ruleType);
+}
+
+export function isRuleFieldRequired(ruleType, field) {
+  return (REQUIRED_RULE_FIELDS[ruleType] || []).includes(field);
+}
+
+// True when a rule leaves out a field its type requires.
+export function ruleMissingRequired(rule) {
+  return (REQUIRED_RULE_FIELDS[rule?.ruleType] || []).some((f) => !String(rule?.[f] ?? '').trim());
+}
 
 export function versionTone(status) {
   switch (status) {

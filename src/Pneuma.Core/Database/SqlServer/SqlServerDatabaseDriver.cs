@@ -83,6 +83,9 @@ namespace Pneuma.Core.Database.SqlServer
             ChatToolCalls = new ChatToolCallMethods(this);
             EvalFacts = new EvalFactMethods(this);
             SubjectQuestions = new SubjectQuestionMethods(this);
+            GraphEdits = new GraphEditMethods(this);
+            GraphSuppressions = new GraphSuppressionMethods(this);
+            Leases = new LeaseMethods(this);
             CrawlPlans = new CrawlPlanMethods(this);
             CrawlObjects = new CrawlObjectMethods(this);
             CrawlOperations = new CrawlOperationMethods(this);
@@ -124,7 +127,7 @@ namespace Pneuma.Core.Database.SqlServer
                     command.CommandTimeout = _Settings.CommandTimeoutSeconds;
                     using (SqlDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
                     {
-                        table.Load(reader);
+                        table = LoadResultTable(reader);
                     }
                 }
             }
@@ -152,8 +155,7 @@ namespace Pneuma.Core.Database.SqlServer
                             command.CommandTimeout = _Settings.CommandTimeoutSeconds;
                             using (SqlDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
                             {
-                                table = new DataTable();
-                                table.Load(reader);
+                                table = LoadResultTable(reader);
                             }
                         }
                     }
@@ -210,6 +212,12 @@ namespace Pneuma.Core.Database.SqlServer
                 "IF OBJECT_ID(N'dbo.schema_migrations', N'U') IS NULL CREATE TABLE dbo.schema_migrations (version INT PRIMARY KEY, description NVARCHAR(MAX), appliedutc NVARCHAR(32) NOT NULL);",
                 false, token).ConfigureAwait(false);
 
+            await ExecuteQueryAsync(SqlServerSchema.LeasesTable, false, token).ConfigureAwait(false);
+            await RunUnderMigrationLeaseAsync(() => ApplyPendingMigrationsAsync(token), token).ConfigureAwait(false);
+        }
+
+        private async Task ApplyPendingMigrationsAsync(CancellationToken token)
+        {
             DataTable applied = await ExecuteQueryAsync("SELECT version FROM schema_migrations;", false, token).ConfigureAwait(false);
             HashSet<int> appliedVersions = new HashSet<int>();
             foreach (DataRow row in applied.Rows)

@@ -101,6 +101,23 @@ namespace Pneuma.Server.Mcp
                 case "pneuma_enumerate_model_runner_health":
                 case "pneuma_get_model_runner_health":
                     return await authz.AuthorizeAsync(rc, ResourceTypeEnum.ModelRunner, OperationTypeEnum.Read, null, token).ConfigureAwait(false);
+                case "pneuma_graph_search_nodes":
+                case "pneuma_graph_subgraph":
+                case "pneuma_graph_path":
+                case "pneuma_graph_node_provenance":
+                case "pneuma_graph_create_node":
+                case "pneuma_graph_update_node":
+                case "pneuma_graph_delete_node":
+                case "pneuma_graph_create_edge":
+                case "pneuma_graph_update_edge":
+                case "pneuma_graph_delete_edge":
+                case "pneuma_graph_list_edits":
+                case "pneuma_graph_revert_edit":
+                case "pneuma_verify_sources":
+                case "pneuma_verify_audit_chain":
+                    // These tools authorize per subject once the element's subject is known (see McpCurationTools), so a
+                    // role assigned for one subject works; here the caller need only be signed in.
+                    return rc.IsAuthenticated;
                 case "pneuma_enumerate_request_history":
                 case "pneuma_get_request_history":
                 case "pneuma_request_history_summary":

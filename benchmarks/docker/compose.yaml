@@ -15,7 +15,7 @@ services:
 
   pneuma-postgres:
     container_name: 'pneuma-bench-postgres'
-    image: 'jchristn77/pneuma-postgres:v0.1.0'
+    image: 'jchristn77/pneuma-postgres:v0.2.0'
     ports:
       - '127.0.0.1:25432:5432'
     environment:

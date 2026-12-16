@@ -8,6 +8,8 @@ Runs a small end-to-end smoke test against a live Pneuma server:
   - create a subject
   - submit a link for that subject
   - approve, pin, unpin, and retire an ontology version
+  - curate the graph (create, search, update, revert, delete with suppression)
+  - verify provenance and the audit chain; probe health live and ready
   - list ingestion jobs
 
 Behavior:
@@ -159,6 +161,45 @@ def _run(base_url):
         except Exception as exc:  # noqa: BLE001
             _fail("ontology_lifecycle", exc)
             failed += 1
+
+    # Graph curation.
+    if created_id:
+        try:
+            node = client.create_graph_node(created_id, "Person", f"Harness Curated {uuid.uuid4().hex[:8]}", reason="Harness")
+            found = client.list_subject_graph_nodes(created_id, q="Harness Curated")
+            assert any(n["id"] == node["id"] for n in found["objects"]), "the created node should be listed"
+            updated = client.update_graph_node(node["id"], content="Edited by the harness.", reason="Add content")
+            assert updated["content"] == "Edited by the harness.", "the update should persist"
+            edits = client.list_graph_edits(created_id, entity_id=node["id"])
+            assert len(edits["objects"]) >= 2, "expected create and update edits"
+            revert = client.revert_graph_edit(edits["objects"][0]["id"], reason="Undo")
+            assert revert["revertsEditId"] == edits["objects"][0]["id"]
+            deleted = client.delete_graph_node(node["id"], suppress=True, reason="Harness cleanup")
+            assert deleted["operation"] == "Delete"
+            suppressions = client.list_graph_suppressions(created_id)
+            suppression = next((x for x in suppressions["objects"] if x.get("editId") == deleted["id"]), None)
+            assert suppression, "the delete should record a suppression"
+            client.delete_graph_suppression(suppression["id"])
+            _pass("graph_curation")
+            passed += 1
+        except Exception as exc:  # noqa: BLE001
+            _fail("graph_curation", exc)
+            failed += 1
+
+    # Provenance, audit chain, and health probes.
+    try:
+        if created_id:
+            verify = client.verify_subject_provenance(created_id)
+            assert verify["subjectId"] == created_id
+        audit = client.verify_audit_chain()
+        assert audit["valid"] is True, f"audit chain broken at {audit.get('brokenAtSequence')}: {audit.get('reason')}"
+        assert client.health_live()["status"] == "live"
+        assert client.health_ready()["status"] in ("ready", "starting", "unavailable")
+        _pass("provenance_audit_health")
+        passed += 1
+    except Exception as exc:  # noqa: BLE001
+        _fail("provenance_audit_health", exc)
+        failed += 1
 
     # List jobs.
     try:

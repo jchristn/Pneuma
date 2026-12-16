@@ -8,6 +8,8 @@ import { wizardEn } from './wizard';
 import { wizardEs } from './wizard.es';
 import { ontologyEn } from './ontology';
 import { ontologyEs } from './ontology.es';
+import { graphEn } from './graph';
+import { graphEs } from './graph.es';
 
 const en = {
   translation: {
@@ -30,6 +32,7 @@ const en = {
       overview: 'Overview',
       subjects: 'My Subjects',
       ontologies: 'Ontologies',
+      graph: 'Graph',
       links: 'Links',
       ingestion: 'Ingestion',
       ask: 'Ask',
@@ -168,6 +171,7 @@ const en = {
       viewIngestionCta: 'View Ingestion'
     },
     ontology: ontologyEn,
+    graph: graphEn,
     wizard: wizardEn,
     subjects: {
       ontology: 'Ontology',
@@ -902,6 +906,7 @@ const es = {
       overview: 'Resumen',
       subjects: 'Mis Creadores',
       ontologies: 'Ontologías',
+      graph: 'Grafo',
       ask: 'Preguntar',
       links: 'Enlaces',
       ingestion: 'Ingesta',
@@ -946,6 +951,7 @@ const es = {
       status: 'Estado'
     },
     ontology: ontologyEs,
+    graph: graphEs,
     wizard: wizardEs,
     subjects: {
       ontology: 'Ontología',

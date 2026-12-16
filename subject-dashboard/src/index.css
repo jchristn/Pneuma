@@ -734,6 +734,9 @@ select {
 .modal-small { max-width: 440px; }
 .modal-medium { max-width: 620px; }
 .modal-large { max-width: 900px; }
+/* Near-fullscreen modal: 95% of the window (the graph explorer's node and relationship details). */
+.modal-container.modal-full { max-width: 95vw; width: 95vw; height: 95vh; max-height: 95vh; }
+.modal-container.modal-full .modal-body { flex: 1; min-height: 0; }
 /* Feedback detail: 66% wider than the standard large modal, for side-by-side request/response. */
 .modal-feedback { max-width: 1295px; }
 .modal-fullscreen { max-width: 1200px; }
@@ -767,6 +770,16 @@ select {
 .modal-body {
   padding: 20px;
   overflow-y: auto;
+}
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex-shrink: 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-color);
 }
 
 /* confirm modal */
@@ -995,6 +1008,9 @@ select {
 /* When the chat view is mounted, the content area must not scroll — only the inner message list does. */
 .dashboard-main:has(.chat-view) { overflow: hidden; display: flex; flex-direction: column; }
 .dashboard-main:has(.chat-view) .chat-view { flex: 1 1 auto; }
+/* The graph view is canvas-first: it fills the content area with tighter padding and scrolls inside its tabs. */
+.dashboard-main:has(.gx-view) { overflow: hidden; display: flex; flex-direction: column; padding: 14px 18px; }
+.dashboard-main:has(.gx-view) .gx-view { flex: 1 1 auto; }
 .chat-view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex: 0 0 auto; }
 .chat-view-head .page-title, .chat-view-head .page-subtitle { margin-bottom: 0.15rem; }
 .chat-head-actions { display: flex; align-items: center; gap: 0.6rem; flex: 0 0 auto; }

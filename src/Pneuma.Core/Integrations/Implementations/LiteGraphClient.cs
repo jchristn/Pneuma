@@ -235,6 +235,55 @@ namespace Pneuma.Core.Integrations.Implementations
         }
 
         /// <inheritdoc />
+        public async Task<GraphNode> UpdateNodeAsync(GraphNode node, CancellationToken token = default)
+        {
+            if (node == null) throw new ArgumentNullException(nameof(node));
+            if (String.IsNullOrWhiteSpace(node.Id)) throw new ArgumentException("Node id is required for an update.", nameof(node));
+            string graph = await EnsureGraphAsync(token).ConfigureAwait(false);
+
+            object requestBody = new
+            {
+                GUID = node.Id,
+                Name = ClampField(node.Name, _MaxNameLength),
+                Labels = ClampLabels(node.Labels),
+                Tags = ClampTagKeys(node.Tags),
+                Data = new { content = node.Content, nodeType = node.NodeType }
+            };
+
+            await SendAsync(HttpMethod.Put,
+                _BaseUrl + "/v1.0/tenants/" + _TenantGuid + "/graphs/" + graph + "/nodes/" + node.Id,
+                JsonSerializer.Serialize(requestBody, _RequestJson), token, isWrite: true).ConfigureAwait(false);
+
+            return node;
+        }
+
+        /// <inheritdoc />
+        public async Task<GraphEdge?> ReadEdgeAsync(string edgeId, CancellationToken token = default)
+        {
+            if (String.IsNullOrWhiteSpace(edgeId)) throw new ArgumentNullException(nameof(edgeId));
+            string graph = await EnsureGraphAsync(token).ConfigureAwait(false);
+            string url = _BaseUrl + "/v1.0/tenants/" + _TenantGuid + "/graphs/" + graph + "/edges/" + edgeId + "?incldata=true&inclsub=true";
+
+            IntegrationResponse response = await SendRawResilientAsync(
+                RouteNormalizer.NormalizeUrl(url),
+                () => BuildRequest(HttpMethod.Get, url, null),
+                isWrite: false,
+                token).ConfigureAwait(false);
+
+            if (response.StatusCode == (int)HttpStatusCode.NotFound) return null;
+            if (!response.IsSuccess)
+            {
+                throw new IntegrationClientException("litegraph", RouteNormalizer.NormalizeUrl(url), response.StatusCode, Truncate(response.Body, 512));
+            }
+
+            using (JsonDocument doc = JsonDocument.Parse(String.IsNullOrWhiteSpace(response.Body) ? "{}" : response.Body))
+            {
+                if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+                return MapEdge(doc.RootElement);
+            }
+        }
+
+        /// <inheritdoc />
         public async Task<GraphNode?> ReadNodeAsync(string nodeId, CancellationToken token = default)
         {
             if (String.IsNullOrWhiteSpace(nodeId)) throw new ArgumentNullException(nameof(nodeId));
@@ -370,7 +419,7 @@ namespace Pneuma.Core.Integrations.Implementations
             {
                 string graph = await EnsureGraphAsync(token).ConfigureAwait(false);
                 string body = await SendAsync(HttpMethod.Get,
-                    _BaseUrl + "/v1.0/tenants/" + _TenantGuid + "/graphs/" + graph + "/nodes/" + nodeId + "/edges",
+                    _BaseUrl + "/v1.0/tenants/" + _TenantGuid + "/graphs/" + graph + "/nodes/" + nodeId + "/edges?inclsub=true",
                     null, token).ConfigureAwait(false);
 
                 using (JsonDocument doc = JsonDocument.Parse(String.IsNullOrWhiteSpace(body) ? "{}" : body))
@@ -400,7 +449,7 @@ namespace Pneuma.Core.Integrations.Implementations
             {
                 string graph = await EnsureGraphAsync(token).ConfigureAwait(false);
                 string url = _BaseUrl + "/v1.0/tenants/" + _TenantGuid + "/graphs/" + graph + "/nodes/" + nodeId + "/subgraph"
-                    + "?maxDepth=" + maxDepth.ToString() + "&maxNodes=" + maxNodes.ToString() + "&maxEdges=" + maxEdges.ToString() + "&incldata=true";
+                    + "?maxDepth=" + maxDepth.ToString() + "&maxNodes=" + maxNodes.ToString() + "&maxEdges=" + maxEdges.ToString() + "&incldata=true&inclsub=true";
                 string body = await SendAsync(HttpMethod.Get, url, null, token).ConfigureAwait(false);
 
                 using (JsonDocument doc = JsonDocument.Parse(String.IsNullOrWhiteSpace(body) ? "{}" : body))
@@ -500,12 +549,16 @@ namespace Pneuma.Core.Integrations.Implementations
 
             // Delete nodes this job asserted (source + newly-created entity nodes). Deleting a node
             // cascades its attached edges; nodes reused from earlier jobs are not tagged here and survive.
+            // Curated elements (created or changed by a person) are kept: a correction outlives the job that first
+            // asserted the fact.
             List<GraphNode> nodes = await SearchNodesByTagsAsync(jobTag, 10000, token).ConfigureAwait(false);
+            nodes.RemoveAll(IsCurated);
             await DeleteResourcesAsync("nodes", NodeIds(nodes), token).ConfigureAwait(false);
 
             // Delete any remaining edges asserted by this job (e.g. relationships between two reused
             // shared nodes, which the node deletions above would not have removed).
             List<GraphEdge> edges = await SearchEdgesByTagsAsync(jobTag, 10000, token).ConfigureAwait(false);
+            edges.RemoveAll(IsCurated);
             await DeleteResourcesAsync("edges", EdgeIds(edges), token).ConfigureAwait(false);
         }
 
@@ -534,7 +587,7 @@ namespace Pneuma.Core.Integrations.Implementations
                 string graph = await EnsureGraphAsync(token).ConfigureAwait(false);
                 string body = await SendAsync(HttpMethod.Post,
                     _BaseUrl + "/v1.0/tenants/" + _TenantGuid + "/graphs/" + graph + "/edges/search",
-                    JsonSerializer.Serialize(new { IncludeData = true, Tags = tags ?? new Dictionary<string, string>() }, _RequestJson), token).ConfigureAwait(false);
+                    JsonSerializer.Serialize(new { IncludeData = true, IncludeSubordinates = true, Tags = tags ?? new Dictionary<string, string>() }, _RequestJson), token).ConfigureAwait(false);
 
                 using (JsonDocument doc = JsonDocument.Parse(String.IsNullOrWhiteSpace(body) ? "{}" : body))
                 {
@@ -588,6 +641,16 @@ namespace Pneuma.Core.Integrations.Implementations
             ParallelOptions options = new ParallelOptions { MaxDegreeOfParallelism = _MaxDeleteConcurrency, CancellationToken = token };
             await Parallel.ForEachAsync(ids, options, async (id, ct) =>
                 await DeleteResourceAsync(resource, id, ct).ConfigureAwait(false)).ConfigureAwait(false);
+        }
+
+        private static bool IsCurated(GraphNode node)
+        {
+            return node.Tags != null && node.Tags.TryGetValue(Ontology.TagCurated, out string? value) && String.Equals(value, Ontology.CuratedTrue, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsCurated(GraphEdge edge)
+        {
+            return edge.Tags != null && edge.Tags.TryGetValue(Ontology.TagCurated, out string? value) && String.Equals(value, Ontology.CuratedTrue, StringComparison.OrdinalIgnoreCase);
         }
 
         private static List<string> NodeIds(List<GraphNode> nodes)

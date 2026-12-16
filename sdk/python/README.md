@@ -144,6 +144,54 @@ result = client.update_settings(settings)
 print(result["restartRequired"], result["message"])
 ```
 
+### Graph curation
+
+Search a subject's graph, fix a node with a reason, delete a duplicate with a
+suppression (so re-ingestion does not bring it back), and undo an edit. Every
+change is recorded as a graph edit.
+
+```python
+nodes = client.list_subject_graph_nodes(subject_id, type="Person", q="lovelace", max_results=20)
+node = nodes["objects"][0]
+
+client.update_graph_node(node["id"], name="Ada Lovelace", canonical_name="ada lovelace",
+                         reason="Use the full name")
+
+# Delete a duplicate and suppress it; returns the delete edit.
+duplicate = nodes["objects"][1]
+edit = client.delete_graph_node(duplicate["id"], suppress=True, reason="Duplicate of Ada Lovelace")
+
+# Review recent edits and revert the last one (409 if already reverted or superseded).
+edits = client.list_graph_edits(subject_id, max_results=10)
+for e in edits["objects"]:
+    print(e["createdUtc"], e["operation"], e["entityKind"], e["entityId"], e["reason"])
+client.revert_graph_edit(edits["objects"][0]["id"], reason="Deleted the wrong node")
+
+# Suppressions can be listed and lifted.
+for s in client.list_graph_suppressions(subject_id)["objects"]:
+    print(s["entityKind"], s["nodeType"], s["canonicalName"])
+```
+
+### Provenance
+
+```python
+# Re-hash a page of the subject's ingested sources and compare with the recorded hashes.
+result = client.verify_subject_provenance(subject_id, skip=0, max_results=50)
+print(result["checked"], result["matched"], result["mismatched"], result["missing"])
+for item in result["results"]:
+    if item["status"] != "Match":
+        print(item["status"], item["sourceUrl"], item["recordedSha256"], item["actualSha256"])
+
+# Where did a node come from?
+provenance = client.get_graph_node_provenance(node["id"])
+
+# Verify the tamper-evident audit chain (system administrator).
+audit = client.verify_audit_chain()
+print(audit["valid"], audit["checked"], audit["anchorHash"], audit["unsealedCount"])
+if not audit["valid"]:
+    print("broken at", audit["brokenAtSequence"], audit["reason"])
+```
+
 ### Error handling
 
 ```python
@@ -168,7 +216,8 @@ paginated envelope (read `["objects"]`) and accept optional
 `max_results`, `skip`, `order`, `search` keyword arguments (omitted below for
 brevity):
 
-- **System**: `health()`
+- **System**: `health()`, `health_live()`, `health_ready()` (a 503 returns its
+  `{status, reason}` body instead of raising)
 - **Tokens**: `login(email, password, tenant_id=None)`, `validate_token()`,
   `token_details()`, `logout()`
 - **Tenants**: `list_tenants()`, `create_tenant(tenant)`, `get_tenant(id)`,
@@ -179,8 +228,9 @@ brevity):
   `get_credential(id)`, `delete_credential(id)`
 - **RBAC**: `list_roles()`/`create_role()`/`get_role()`/`update_role()`/`delete_role()`,
   the same set for `*_permission`, plus `list_assignments(user_id)`,
-  `create_assignment(assignment)`, `delete_assignment(id)`, and
-  `list_audit(tenant_id=None)`
+  `create_assignment(assignment)`, `delete_assignment(id)`,
+  `list_audit(tenant_id=None)` (records carry `sequence`, `previousHash`, `hash`,
+  `sealedUtc`), and `verify_audit_chain(from_sequence=None, max_records=None)`
 - **Subjects**: `list_subjects()`, `create_subject(subject)`, `get_subject(id)`,
   `update_subject(id, subject)`, `delete_subject(id)`
 - **Links & ingestion**: `submit_link(subject_id, url, title=None, labels=None,
@@ -220,7 +270,7 @@ brevity):
   `overrideContent`, `source`, `mergeMode`), set a per-subject override
   (`merge_mode` is `"Append"` or `"Replace"`), or remove an override to revert
   to the global prompt
-- **Ontologies** (see `ONTOLOGY.md`): `list_ontology_templates()`,
+- **Ontologies** (see `docs/ONTOLOGY.md`): `list_ontology_templates()`,
   `list_ontologies()`, `create_ontology(name, description=None, template=None,
   copy_from_version_id=None)`, `get_ontology(id)`, `update_ontology(id, name,
   description)`, `delete_ontology(id)`, `list_ontology_versions(id)`,
@@ -243,6 +293,21 @@ brevity):
   `request_history_summary(**filters)`, `get_request_history(id)`,
   `delete_request_history(id)`
 - **Knowledge graph**: `get_node(id)`, `get_neighbors(id)`, `get_edges(id)`
+- **Graph explorer**: `list_subject_graph_nodes(subject_id, type=None, q=None,
+  include_system=False)`, `get_subject_graph_types(subject_id)`,
+  `get_graph_subgraph(node_id, depth=1, max_nodes=100, max_edges=300)`,
+  `find_graph_path(from_node_id, to_node_id, max_depth=4)`,
+  `get_graph_node_provenance(node_id)`
+- **Graph curation**: `create_graph_node(subject_id, node_type, name,
+  canonical_name=None, content=None, labels=None, tags=None, reason=None)`,
+  `update_graph_node(node_id, ...)`, `delete_graph_node(node_id, suppress=False,
+  reason=None)`, `create_graph_edge(from_node_id, to_node_id, edge_type,
+  confidence=None, tags=None, reason=None)`, `update_graph_edge(edge_id, ...)`,
+  `delete_graph_edge(edge_id, suppress=False, reason=None)`,
+  `list_graph_edits(subject_id, entity_id=None)`, `get_graph_edit(id)`,
+  `revert_graph_edit(id, reason=None)`, `list_graph_suppressions(subject_id)`,
+  `delete_graph_suppression(id)`
+- **Provenance**: `verify_subject_provenance(subject_id, skip=0, max_results=50)`
 - **Search & ask**: `search(q, max=20)`, `query(question, max_results=8,
   subject_id=None, metadata_filter=None)`
   - `subject_id` — optional; scopes retrieval to a single subject
@@ -277,6 +342,8 @@ pytest tests/test_harness.py
 
 `tests/test_upload.py` tests the upload and download helpers offline against a loopback HTTP
 server (no Pneuma server needed): `python tests/test_upload.py` or `pytest tests/test_upload.py`.
+`tests/test_graph.py` does the same for the graph explorer, graph curation, provenance, audit
+verification, and health probe methods.
 
 Environment overrides: `PNEUMA_BASE_URL`, `PNEUMA_ADMIN_EMAIL`, `PNEUMA_ADMIN_PASSWORD`.
 

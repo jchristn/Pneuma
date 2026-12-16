@@ -225,7 +225,7 @@ Console.WriteLine($"{page.Objects.Count} of {page.TotalRecords}, endOfResults={p
 
 ## Ontologies
 
-Governed, versioned ontologies (see `ONTOLOGY.md`): create one from a template, edit the draft, approve it (needs
+Governed, versioned ontologies (see `docs/ONTOLOGY.md`): create one from a template, edit the draft, approve it (needs
 Ontology Execute), and pin it to a subject.
 
 ```csharp
@@ -248,6 +248,64 @@ Other methods: `ListOntologyTemplatesAsync`, `ListOntologiesAsync`, `GetOntology
 `ExportOntologyVersionAsync`, `GetSubjectOntologyAsync`, `ReleaseOntologyViolationAsync`,
 `DismissOntologyViolationAsync`, `ListOntologyOperationsAsync`, `GetOntologyOperationAsync`, and
 `ClearClassificationCacheAsync`. A failed call's `PneumaException.Error.Problems` lists every problem found.
+
+## Graph curation
+
+Search a subject's graph, fix a node with a reason, delete a duplicate with a suppression (so re-ingestion does not
+bring it back), and undo an edit. Every change is recorded as a `GraphEdit`.
+
+```csharp
+EnumerationResult<GraphNode> nodes = await client.ListSubjectGraphNodesAsync(subjectId, type: "Person", q: "lovelace", query: new EnumerationQuery { MaxResults = 20 });
+GraphNode node = nodes.Objects[0];
+
+await client.UpdateGraphNodeAsync(node.Id, new GraphNodeUpdateRequest
+{
+    Name = "Ada Lovelace",
+    CanonicalName = "ada lovelace",
+    Reason = "Use the full name"
+});
+
+// Delete a duplicate and suppress it; returns the delete edit.
+GraphNode duplicate = nodes.Objects[1];
+GraphEdit deleted = await client.DeleteGraphNodeAsync(duplicate.Id, suppress: true, reason: "Duplicate of Ada Lovelace");
+
+// Review recent edits and revert the last one (409 if already reverted or superseded).
+EnumerationResult<GraphEdit> edits = await client.ListGraphEditsAsync(subjectId, query: new EnumerationQuery { MaxResults = 10 });
+foreach (GraphEdit e in edits.Objects)
+    Console.WriteLine(e.CreatedUtc + " " + e.Operation + " " + e.EntityKind + " " + e.EntityId + " " + e.Reason);
+GraphEdit revert = await client.RevertGraphEditAsync(edits.Objects[0].Id, "Deleted the wrong node");
+
+// Suppressions can be listed and lifted.
+EnumerationResult<GraphSuppression> suppressions = await client.ListGraphSuppressionsAsync(subjectId);
+```
+
+Other methods: `GetSubjectGraphTypesAsync`, `GetGraphSubgraphAsync`, `FindGraphPathAsync`, `CreateGraphNodeAsync`,
+`CreateGraphEdgeAsync`, `UpdateGraphEdgeAsync`, `DeleteGraphEdgeAsync`, `GetGraphEditAsync`, and
+`DeleteGraphSuppressionAsync`.
+
+## Provenance
+
+```csharp
+// Re-hash a page of the subject's ingested sources and compare with the recorded hashes.
+ProvenanceVerifyResult result = await client.VerifySubjectProvenanceAsync(subjectId, skip: 0, maxResults: 50);
+Console.WriteLine(result.Checked + " checked, " + result.Matched + " matched, " + result.Mismatched + " mismatched");
+foreach (ProvenanceVerifyItem item in result.Results)
+{
+    if (item.Status != ProvenanceStatusEnum.Match)
+        Console.WriteLine(item.Status + " " + item.SourceUrl + " recorded=" + item.RecordedSha256 + " actual=" + item.ActualSha256);
+}
+
+// Where did a node come from?
+GraphNodeProvenance provenance = await client.GetGraphNodeProvenanceAsync(node.Id);
+
+// Verify the tamper-evident audit chain (system administrator). AuditRecord carries Sequence, PreviousHash, Hash,
+// and SealedUtc.
+AuditVerifyResult audit = await client.VerifyAuditChainAsync();
+if (!audit.Valid) Console.WriteLine("Broken at " + audit.BrokenAtSequence + ": " + audit.Reason);
+```
+
+Probes: `GetHealthLiveAsync` and `GetHealthReadyAsync`. A 503 from the readiness probe is returned (with
+`StatusCode` 503 and a `Status` of `starting` or `unavailable`) rather than thrown.
 
 ## Settings (system admin)
 
@@ -285,14 +343,18 @@ content links (submit/list/get/delete) and ingestion jobs (list/detail/restart);
 prompts CRUD; per-subject prompt overrides (list/set/delete); request history
 (list/summary/get/delete/bulk-delete); knowledge-graph node/neighbors/edges; full-text search;
 grounded query; ontologies (versions, approval, rules, taxonomy import, subject pinning, violations,
-operations, and graph and ontology export); and server settings (get/update).
+operations, and graph and ontology export); the graph explorer (node search, types, subgraph, path,
+node provenance); graph curation (node and edge create/update/delete, edits and revert, suppressions);
+provenance and audit-chain verification; liveness and readiness probes; and server settings (get/update).
 
 ## Test harness
 
 `src/Test.Automated` is a console app that runs a smoke test against a live server at
 `http://127.0.0.1:8080` (logging in as `admin@pneuma` / `password`). It prints PASS/FAIL per step
-and exits non-zero on failure. When the server is unreachable it prints SKIPPED for each step and exits
-zero, so it is safe to run in environments without a server.
+and exits non-zero on failure. It first runs offline steps that check request building and response
+deserialization (graph explorer, graph curation, provenance, audit verification, health probes) against an
+in-memory HTTP handler. When the server is unreachable it prints SKIPPED for each live step and exits zero
+(unless an offline step failed), so it is safe to run in environments without a server.
 
 ```bash
 dotnet run --project sdk/csharp/src/Test.Automated

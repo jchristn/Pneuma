@@ -1,6 +1,7 @@
 // Translation resources. English is the baseline catalog for this pass.
 import { wizardEn } from './wizard';
 import { ontologyEn } from './ontology';
+import { graphEn } from './graph';
 
 const en = {
   translation: {
@@ -81,6 +82,7 @@ const en = {
       links: 'Links',
       collections: 'Collections',
       ontologies: 'Ontologies',
+      graph: 'Graph',
       search: 'Search',
       ingestionLive: 'Ingestion Live',
       jobs: 'Ingestion Queue',
@@ -951,7 +953,37 @@ const en = {
       noCrawlPlan: 'Not crawled'
     },
     ontology: ontologyEn,
+    graph: graphEn,
     wizard: wizardEn,
+    audit: {
+      sequence: 'Sequence',
+      hash: 'Hash',
+      unsealed: 'Unsealed',
+      verifyChain: 'Verify chain',
+      verifyChainTip: 'Walk the sealed audit records in sequence, recompute each hash, and check each link (system administrators).',
+      verifyTitle: 'Verify audit chain',
+      verifySubtitle: 'Audit records are sealed into a SHA-256 hash chain a few seconds after they are written. A changed, deleted, or reordered sealed record breaks the chain at its sequence.',
+      verifyRun: 'Verify',
+      verifying: 'Verifying…',
+      verifyFailed: 'Verification failed.',
+      fromSequence: 'From sequence',
+      fromSequenceTip: 'Start the walk at this sequence. Leave blank to start at the oldest retained record.',
+      fromSequencePlaceholder: 'Oldest retained',
+      maxRecords: 'Maximum records',
+      chainValid: 'Valid',
+      chainBroken: 'Broken',
+      chainValidHint: 'Every checked record matches its hash and links to the one before it.',
+      chainBrokenHint: 'A sealed record was changed, deleted, or reordered. See the sequence and reason below.',
+      checked: 'Records checked',
+      firstSequence: 'First sequence',
+      lastSequence: 'Last sequence',
+      brokenAtSequence: 'Broken at sequence',
+      reason: 'Reason',
+      unsealedCount: 'Unsealed records',
+      unsealedTip: 'Records written but not yet sealed into the chain (sealing runs every few seconds).',
+      anchorHash: 'Anchor hash',
+      anchorHashTip: 'The previous hash of the first remaining record (older records may have been pruned by retention). Export the latest hash elsewhere for an external anchor.'
+    },
     resource: {
       addTitle: 'Create {{name}}',
       duplicateTitle: 'Duplicate {{name}}',

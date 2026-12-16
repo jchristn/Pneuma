@@ -148,6 +148,40 @@ async function main() {
         await client.deleteOntology(created.ontology.id);
     });
 
+    await step('health live and ready', async () => {
+        const live = await client.healthLive();
+        assert(live.status === 'live', 'live status should be "live"');
+        const ready = await client.healthReady();
+        assert(['ready', 'starting', 'unavailable'].includes(ready.status), 'ready status should be known');
+    });
+
+    await step('graph curation (create, search, update, revert, delete with suppression)', async () => {
+        assert(createdSubjectId, 'need a subject id to curate its graph');
+        const node = await client.createGraphNode({ subjectId: createdSubjectId, nodeType: 'Person', name: `Harness Curated ${Date.now()}`, reason: 'Harness' });
+        const found = await client.listSubjectGraphNodes(createdSubjectId, { q: 'Harness Curated' });
+        assert(found.objects.some((n) => n.id === node.id), 'the created node should be listed');
+        const updated = await client.updateGraphNode(node.id, { content: 'Edited by the harness.', reason: 'Add content' });
+        assert(updated.content === 'Edited by the harness.', 'the update should persist');
+        const edits = await client.listGraphEdits(createdSubjectId, { entityId: node.id });
+        assert(edits.objects.length >= 2, 'expected create and update edits');
+        const revert = await client.revertGraphEdit(edits.objects[0].id, 'Undo');
+        assert(revert.revertsEditId === edits.objects[0].id, 'the revert should reference the reverted edit');
+        const deleted = await client.deleteGraphNode(node.id, { suppress: true, reason: 'Harness cleanup' });
+        assert(deleted.operation === 'Delete', 'expected a delete edit');
+        const suppressions = await client.listGraphSuppressions(createdSubjectId);
+        const suppression = suppressions.objects.find((x) => x.editId === deleted.id);
+        assert(suppression, 'the delete should record a suppression');
+        await client.deleteGraphSuppression(suppression.id);
+    });
+
+    await step('provenance and audit verify', async () => {
+        assert(createdSubjectId, 'need a subject id to verify provenance');
+        const verify = await client.verifySubjectProvenance(createdSubjectId);
+        assert(verify.subjectId === createdSubjectId, 'verify should report the subject');
+        const audit = await client.verifyAuditChain();
+        assert(audit.valid === true, `the audit chain should be valid (broken at ${audit.brokenAtSequence})`);
+    });
+
     await step('list jobs (envelope)', async () => {
         const jobs = await client.listJobs(undefined, { maxResults: 10 });
         assert(jobs && typeof jobs === 'object', 'listJobs should return an envelope object');

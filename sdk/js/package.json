@@ -1,6 +1,6 @@
 {
   "name": "pneuma-sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "JavaScript SDK for the Pneuma REST API",
   "type": "module",
   "main": "src/index.js",
@@ -8,7 +8,8 @@
     ".": "./src/index.js"
   },
   "scripts": {
-    "test": "node test/upload.test.mjs && node test/harness.mjs",
+    "test": "node test/upload.test.mjs && node test/graph.test.mjs && node test/harness.mjs",
+    "test:graph": "node test/graph.test.mjs",
     "test:upload": "node test/upload.test.mjs"
   },
   "keywords": [

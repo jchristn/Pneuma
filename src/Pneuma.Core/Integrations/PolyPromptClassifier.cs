@@ -34,6 +34,22 @@ namespace Pneuma.Core.Integrations
             "{\"nodes\":[{\"ref\":\"n1\",\"nodeType\":\"<a node type from the ontology>\",\"name\":\"...\"," +
             "\"canonicalName\":\"...\",\"content\":\"...\",\"rights\":\"UnknownPending\",\"authority\":\"ThirdParty\"," +
             "\"confidence\":0.8}],\"edges\":[{\"fromRef\":\"n1\",\"toRef\":\"n2\"," +
+            "\"edgeType\":\"<a relationship type from the ontology>\",\"confidence\":0.8," +
+            "\"validFrom\":\"<optional start date>\",\"validTo\":\"<optional end date>\"}]}. " +
+            "Use node and relationship type names exactly as named in the ontology above. " +
+            "Set rights and authority when the source makes them evident; otherwise use UnknownPending and ThirdParty. " +
+            "Set validFrom and validTo on an edge only when the source states when the relationship began or ended, as YYYY, " +
+            "YYYY-MM, or YYYY-MM-DD at the precision the source gives; otherwise leave them out. Never guess a date.";
+
+        /// <summary>
+        /// The output contract seeded before relationships carried valid time. A stored copy equal to this text is
+        /// replaced with <see cref="DefaultOutputContract"/> on boot; an edited copy is left alone.
+        /// </summary>
+        public const string PreviousOutputContract =
+            "Respond with ONLY a JSON object of this exact shape and nothing else: " +
+            "{\"nodes\":[{\"ref\":\"n1\",\"nodeType\":\"<a node type from the ontology>\",\"name\":\"...\"," +
+            "\"canonicalName\":\"...\",\"content\":\"...\",\"rights\":\"UnknownPending\",\"authority\":\"ThirdParty\"," +
+            "\"confidence\":0.8}],\"edges\":[{\"fromRef\":\"n1\",\"toRef\":\"n2\"," +
             "\"edgeType\":\"<a relationship type from the ontology>\",\"confidence\":0.8}]}. " +
             "Use node and relationship type names exactly as named in the ontology above. " +
             "Set rights and authority when the source makes them evident; otherwise use UnknownPending and ThirdParty.";

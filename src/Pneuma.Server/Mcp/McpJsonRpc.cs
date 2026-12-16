@@ -49,6 +49,18 @@ namespace Pneuma.Server.Mcp
             return String.Empty;
         }
 
+        /// <summary>Read a short text argument that a model may send as a string or as a number (for example a year).</summary>
+        /// <param name="arguments">The arguments element.</param>
+        /// <param name="name">The property name.</param>
+        /// <returns>The text, or empty when absent or of another kind.</returns>
+        public static string GetTextArgument(JsonElement arguments, string name)
+        {
+            if (arguments.ValueKind != JsonValueKind.Object || !arguments.TryGetProperty(name, out JsonElement value)) return String.Empty;
+            if (value.ValueKind == JsonValueKind.String) return value.GetString() ?? String.Empty;
+            if (value.ValueKind == JsonValueKind.Number) return value.GetRawText();
+            return String.Empty;
+        }
+
         /// <summary>Read an optional integer argument from a tool arguments object.</summary>
         /// <param name="arguments">The arguments element.</param>
         /// <param name="name">The property name.</param>

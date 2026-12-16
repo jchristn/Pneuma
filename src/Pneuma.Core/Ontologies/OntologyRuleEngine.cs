@@ -170,6 +170,8 @@ namespace Pneuma.Core.Ontologies
                     if (!OntologyTypeResolver.Same(rule.NodeType, node.NodeType)) continue;
                     List<GraphEdge> matching = pair.Value.Where(e => OntologyTypeResolver.Same(rule.EdgeType, e.EdgeType)).ToList();
                     if (matching.Count <= rule.MaxCount) continue;
+                    List<TemporalPeriod> periods = matching.Select(e => TemporalPeriod.FromTags(e.Tags)).ToList();
+                    if (MostConcurrent(periods) <= rule.MaxCount) continue;
                     OntologyViolation violation = NewViolation(rule.Id, rule.RuleType, OntologyElementKindEnum.Node, rule.Action,
                         node.NodeType + " '" + node.Name + "' has " + matching.Count.ToString(CultureInfo.InvariantCulture) + " " + rule.EdgeType +
                         " relationships; at most " + rule.MaxCount.ToString(CultureInfo.InvariantCulture) + " are allowed.");
@@ -185,6 +187,18 @@ namespace Pneuma.Core.Ontologies
         #endregion
 
         #region Private-Methods
+
+        /// <summary>The largest number of the periods that all overlap one of them (the period itself included).</summary>
+        private static int MostConcurrent(List<TemporalPeriod> periods)
+        {
+            int most = 0;
+            foreach (TemporalPeriod period in periods)
+            {
+                int count = periods.Count(p => p.Overlaps(period));
+                if (count > most) most = count;
+            }
+            return most;
+        }
 
         private OntologyViolation? CheckNode(string type, string name, string? canonicalName, string? content, string? rights, string? authority, double confidence)
         {
@@ -282,7 +296,19 @@ namespace Pneuma.Core.Ontologies
                 {
                     if (pair.Value.Count <= rule.MaxCount) continue;
                     CandidateNode from = byRef[pair.Key];
-                    foreach (CandidateEdge extra in pair.Value.OrderByDescending(e => e.Confidence).Skip(rule.MaxCount))
+
+                    // At most MaxCount at any one time: keep the most confident edges while fewer than MaxCount kept edges
+                    // overlap them in valid time. Undated edges overlap everything, so undated graphs behave as before.
+                    List<CandidateEdge> kept = new List<CandidateEdge>();
+                    List<CandidateEdge> extras = new List<CandidateEdge>();
+                    foreach (CandidateEdge edge in pair.Value.OrderByDescending(e => e.Confidence))
+                    {
+                        TemporalPeriod period = TemporalPeriod.FromBounds(edge.ValidFrom, edge.ValidTo);
+                        int overlapping = kept.Count(k => TemporalPeriod.FromBounds(k.ValidFrom, k.ValidTo).Overlaps(period));
+                        if (overlapping < rule.MaxCount) kept.Add(edge);
+                        else extras.Add(edge);
+                    }
+                    foreach (CandidateEdge extra in extras)
                     {
                         CandidateNode? to;
                         byRef.TryGetValue(extra.ToRef, out to);

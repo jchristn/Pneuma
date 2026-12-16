@@ -106,6 +106,9 @@ namespace Pneuma.Core.Ingestion.Models
         /// <summary>BLOB storage key of the persisted raw artifact.</summary>
         public string? BlobKey { get; set; } = null;
 
+        /// <summary>SHA-256 (lowercase hex) of the source bytes as ingested; null for jobs ingested before v0.2.0.</summary>
+        public string? SourceSha256 { get; set; } = null;
+
         /// <summary>Chosen embedding endpoint identifier; null to resolve server-side.</summary>
         public string? EmbeddingEndpointId { get; set; } = null;
 

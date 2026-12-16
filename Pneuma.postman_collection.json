@@ -96,6 +96,34 @@
     {
       "key": "uploadedLinkId",
       "value": ""
+    },
+    {
+      "key": "otherNodeId",
+      "value": ""
+    },
+    {
+      "key": "curatedNodeId",
+      "value": ""
+    },
+    {
+      "key": "curatedEdgeId",
+      "value": ""
+    },
+    {
+      "key": "graphEditId",
+      "value": ""
+    },
+    {
+      "key": "graphSuppressionId",
+      "value": ""
+    },
+    {
+      "key": "systemNodeId",
+      "value": ""
+    },
+    {
+      "key": "userToken",
+      "value": ""
     }
   ],
   "auth": {
@@ -121,6 +149,114 @@
               "type": "noauth"
             }
           }
+        },
+        {
+          "name": "Health live",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/api/health/live",
+            "description": "Liveness probe (Kubernetes livenessProbe). 200 while the process runs. No authentication.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/api/health/live",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"live\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Health ready",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/api/health/ready",
+            "description": "Readiness probe (Kubernetes readinessProbe). 200 once startup has finished and the database answers; 503 `{ status: starting|unavailable, reason }` otherwise. No authentication.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/api/health/ready",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"ready\"\n}"
+            },
+            {
+              "name": "Service Unavailable (starting)",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/api/health/ready",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "status": "Service Unavailable",
+              "code": 503,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"status\": \"starting\",\n  \"reason\": \"Waiting for the schema-migrations lease.\"\n}"
+            }
+          ]
         },
         {
           "name": "OpenAPI",
@@ -936,7 +1072,7 @@
     },
     {
       "name": "Subject Wizard",
-      "description": "The new subject wizard: draft a subject's brief, example questions, ontology, and prompts with a completion model, then create it. See NEW_SUBJECT_WIZARD.md.",
+      "description": "The new subject wizard: draft a subject's brief, example questions, ontology, and prompts with a completion model, then create it. See archive/NEW_SUBJECT_WIZARD.md.",
       "item": [
         {
           "name": "Wizard Options",
@@ -1187,6 +1323,14 @@
           "request": {
             "method": "GET",
             "url": "{{baseUrl}}/v1.0/graph/nodes/{{nodeId}}/neighbors"
+          }
+        },
+        {
+          "name": "Node Edges as of a date",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/graph/nodes/{{nodeId}}/edges?asOf=1939-06",
+            "description": "Relationships of the node valid in June 1939; undated relationships always count."
           }
         },
         {
@@ -1953,7 +2097,7 @@
     },
     {
       "name": "Ontologies",
-      "description": "Tenant ontologies and their versions (draft, approve, retire), subject pinning, rule violations and their review, background operations, taxonomy import, and graph and ontology export. See ONTOLOGY.md.",
+      "description": "Tenant ontologies and their versions (draft, approve, retire), subject pinning, rule violations and their review, background operations, taxonomy import, and graph and ontology export. See docs/ONTOLOGY.md.",
       "item": [
         {
           "name": "List ontology templates",
@@ -2510,6 +2654,1289 @@
             "url": "{{baseUrl}}/v1.0/ontologies/{{ontologyId}}",
             "description": "Delete the ontology and all its versions. 409 while a subject pins one of its versions."
           }
+        }
+      ]
+    },
+    {
+      "name": "Graph explorer",
+      "description": "Read a subject's knowledge graph: node search, node types, subgraph, shortest path, and node provenance. Needs GraphNode Read.",
+      "item": [
+        {
+          "name": "List subject graph nodes",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/graph/nodes?type=Person&q=lovelace&skip=0&maxResults=100&includeSystem=false",
+            "description": "Bounded enumeration of the subject's graph nodes, sorted by name. `type` filters by node type; `q` matches name or canonical name (case-insensitive contains). System node types (Source, Cell, Chunk, CommunitySummary) are left out unless includeSystem=true. Needs GraphNode Read. Saves nodeId."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+                  "var data = pm.response.json();",
+                  "if (data.objects.length > 0) { pm.collectionVariables.set('nodeId', data.objects[0].id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/graph/nodes?type=Person&q=lovelace&skip=0&maxResults=100&includeSystem=false"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"maxResults\": 100,\n  \"skip\": 0,\n  \"totalRecords\": 1,\n  \"recordsRemaining\": 0,\n  \"endOfResults\": true,\n  \"objects\": [\n    {\n      \"id\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n      \"nodeType\": \"Person\",\n      \"name\": \"Ada Lovelace\",\n      \"canonicalName\": \"ada lovelace\",\n      \"content\": \"English mathematician and writer.\",\n      \"labels\": [\n        \"Person\"\n      ],\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"nodeType\": \"Person\",\n        \"canonicalName\": \"ada lovelace\"\n      }\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get subject graph types",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/graph/types",
+            "description": "Node types and counts over the bounded node set. `truncated` is true when the subject has more nodes than Graph.MaxEnumerateNodes."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/graph/types"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"subjectId\": \"sub_4m9p2n7c1t0a\",\n  \"nodeTypes\": [\n    {\n      \"type\": \"Artifact\",\n      \"count\": 14\n    },\n    {\n      \"type\": \"Organization\",\n      \"count\": 9\n    },\n    {\n      \"type\": \"Person\",\n      \"count\": 37\n    }\n  ],\n  \"truncated\": false\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get node subgraph",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/graph/nodes/{{nodeId}}/subgraph?depth=1&maxNodes=100&maxEdges=300",
+            "description": "The nodes and edges around a node. Depth is capped at 3, nodes at 300, edges at 1000."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/graph/nodes/{{nodeId}}/subgraph?depth=1&maxNodes=100&maxEdges=300"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"nodes\": [\n    {\n      \"id\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n      \"nodeType\": \"Person\",\n      \"name\": \"Ada Lovelace\",\n      \"canonicalName\": \"ada lovelace\",\n      \"content\": \"English mathematician and writer.\",\n      \"labels\": [\n        \"Person\"\n      ],\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"nodeType\": \"Person\",\n        \"canonicalName\": \"ada lovelace\"\n      }\n    },\n    {\n      \"id\": \"c1e7d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n      \"nodeType\": \"Person\",\n      \"name\": \"Charles Babbage\",\n      \"canonicalName\": \"charles babbage\",\n      \"content\": null,\n      \"labels\": [\n        \"Person\"\n      ],\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"nodeType\": \"Person\",\n        \"canonicalName\": \"charles babbage\"\n      }\n    },\n    {\n      \"id\": \"5f8b2c19-3d4e-4a71-b0c6-9e1d7a2b8f63\",\n      \"nodeType\": \"Artifact\",\n      \"name\": \"Analytical Engine\",\n      \"canonicalName\": \"analytical engine\",\n      \"content\": null,\n      \"labels\": [\n        \"Artifact\"\n      ],\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"nodeType\": \"Artifact\",\n        \"canonicalName\": \"analytical engine\"\n      }\n    }\n  ],\n  \"edges\": [\n    {\n      \"id\": \"0d6f9b3a-8c71-4e2d-b5a4-1f7c3e9d2b86\",\n      \"edgeType\": \"COLLABORATED_WITH\",\n      \"fromNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n      \"toNodeId\": \"c1e7d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"confidence\": \"0.92\",\n        \"corroborationCount\": \"2\"\n      }\n    },\n    {\n      \"id\": \"9a2c7e15-b3d8-4f60-a1e9-5c4b8d7f0e32\",\n      \"edgeType\": \"WROTE_ABOUT\",\n      \"fromNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n      \"toNodeId\": \"5f8b2c19-3d4e-4a71-b0c6-9e1d7a2b8f63\",\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"confidence\": \"0.92\",\n        \"corroborationCount\": \"2\",\n        \"curated\": \"true\",\n        \"curatedBy\": \"usr_2b7x9k3m1q8d\",\n        \"curatedUtc\": \"2026-12-14T18:22:05.114Z\",\n        \"lastEditId\": \"gedit_3Hn8Kp5Wz1Yc\"\n      }\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get node subgraph as of a date",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/graph/nodes/{{nodeId}}/subgraph?depth=1&maxNodes=100&maxEdges=300&asOf=1925",
+            "description": "Only relationships valid at some point during 1925 (validFrom/validTo tags); undated relationships always count. asOf is YYYY, YYYY-MM, or YYYY-MM-DD."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/graph/nodes/{{nodeId}}/subgraph?depth=1&maxNodes=100&maxEdges=300&asOf=1925"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"nodes\": [\n    {\n      \"id\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n      \"nodeType\": \"Person\",\n      \"name\": \"Ada Lovelace\",\n      \"canonicalName\": \"ada lovelace\",\n      \"content\": \"English mathematician and writer.\",\n      \"labels\": [\n        \"Person\"\n      ],\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"nodeType\": \"Person\",\n        \"canonicalName\": \"ada lovelace\"\n      }\n    },\n    {\n      \"id\": \"c1e7d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n      \"nodeType\": \"Person\",\n      \"name\": \"Charles Babbage\",\n      \"canonicalName\": \"charles babbage\",\n      \"content\": null,\n      \"labels\": [\n        \"Person\"\n      ],\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"nodeType\": \"Person\",\n        \"canonicalName\": \"charles babbage\"\n      }\n    },\n    {\n      \"id\": \"5f8b2c19-3d4e-4a71-b0c6-9e1d7a2b8f63\",\n      \"nodeType\": \"Artifact\",\n      \"name\": \"Analytical Engine\",\n      \"canonicalName\": \"analytical engine\",\n      \"content\": null,\n      \"labels\": [\n        \"Artifact\"\n      ],\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"nodeType\": \"Artifact\",\n        \"canonicalName\": \"analytical engine\"\n      }\n    }\n  ],\n  \"edges\": [\n    {\n      \"id\": \"0d6f9b3a-8c71-4e2d-b5a4-1f7c3e9d2b86\",\n      \"edgeType\": \"COLLABORATED_WITH\",\n      \"fromNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n      \"toNodeId\": \"c1e7d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"confidence\": \"0.92\",\n        \"corroborationCount\": \"2\"\n      }\n    },\n    {\n      \"id\": \"9a2c7e15-b3d8-4f60-a1e9-5c4b8d7f0e32\",\n      \"edgeType\": \"WROTE_ABOUT\",\n      \"fromNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n      \"toNodeId\": \"5f8b2c19-3d4e-4a71-b0c6-9e1d7a2b8f63\",\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"confidence\": \"0.92\",\n        \"corroborationCount\": \"2\",\n        \"curated\": \"true\",\n        \"curatedBy\": \"usr_2b7x9k3m1q8d\",\n        \"curatedUtc\": \"2026-12-14T18:22:05.114Z\",\n        \"lastEditId\": \"gedit_3Hn8Kp5Wz1Yc\"\n      }\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Find graph path",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/graph/path?from={{nodeId}}&to={{otherNodeId}}&maxDepth=4",
+            "description": "Shortest undirected path between two nodes, in order. Breadth-first over at most 2000 visited nodes and depth 6. `found` is false when no path exists within maxDepth."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/graph/path?from={{nodeId}}&to={{otherNodeId}}&maxDepth=4"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"found\": true,\n  \"nodes\": [\n    {\n      \"id\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n      \"nodeType\": \"Person\",\n      \"name\": \"Ada Lovelace\",\n      \"canonicalName\": \"ada lovelace\",\n      \"content\": \"English mathematician and writer.\",\n      \"labels\": [\n        \"Person\"\n      ],\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"nodeType\": \"Person\",\n        \"canonicalName\": \"ada lovelace\"\n      }\n    },\n    {\n      \"id\": \"c1e7d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n      \"nodeType\": \"Person\",\n      \"name\": \"Charles Babbage\",\n      \"canonicalName\": \"charles babbage\",\n      \"content\": null,\n      \"labels\": [\n        \"Person\"\n      ],\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"nodeType\": \"Person\",\n        \"canonicalName\": \"charles babbage\"\n      }\n    }\n  ],\n  \"edges\": [\n    {\n      \"id\": \"0d6f9b3a-8c71-4e2d-b5a4-1f7c3e9d2b86\",\n      \"edgeType\": \"COLLABORATED_WITH\",\n      \"fromNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n      \"toNodeId\": \"c1e7d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n      \"tags\": {\n        \"tenantId\": \"ten_8d2kq0w1zr5x\",\n        \"subjectId\": \"sub_4m9p2n7c1t0a\",\n        \"confidence\": \"0.92\",\n        \"corroborationCount\": \"2\"\n      }\n    }\n  ],\n  \"visited\": 23\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get node provenance",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/graph/nodes/{{nodeId}}/provenance",
+            "description": "Where a node came from: the Source nodes it was extracted from (with link, job, and recorded sha256) and up to five source cells that mention its name. `curated` is true when a person created or edited the node."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/graph/nodes/{{nodeId}}/provenance"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"nodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n  \"curated\": false,\n  \"sources\": [\n    {\n      \"nodeId\": \"e9a4b7c2-1d5f-4c38-a6e0-3b8d9f2c1a57\",\n      \"name\": \"Ada Lovelace - Wikipedia\",\n      \"url\": \"https://en.wikipedia.org/wiki/Ada_Lovelace\",\n      \"linkId\": \"lnk_6Vr2Xc8Nq1Bm\",\n      \"jobId\": \"job_4Kd9Pw2Hs7Ly\",\n      \"sha256\": \"3f1d9a7c5b2e8f4061d7c9a3b5e2f8d14a6c0b9e7d3f5a1c8e2b4d6f9a0c3e5b\"\n    }\n  ],\n  \"excerpts\": [\n    {\n      \"nodeId\": \"7b3e1a90-4c2d-4f6b-8e15-a0d9c3b5e271\",\n      \"sourceNodeId\": \"e9a4b7c2-1d5f-4c38-a6e0-3b8d9f2c1a57\",\n      \"text\": \"Ada Lovelace was an English mathematician and writer, chiefly known for her work on Charles Babbage's proposed mechanical general-purpose computer, the Analytical Engine.\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Find graph path (negative: missing to)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/graph/path?from={{nodeId}}",
+            "description": "Refused with 400: both `from` and `to` are required."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 400', function () { pm.response.to.have.status(400); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Bad Request",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/graph/path?from={{nodeId}}"
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": \"BadRequest\",\n  \"message\": \"Supply both from and to node ids.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get node subgraph (negative: unknown node)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/graph/nodes/00000000-0000-0000-0000-000000000000/subgraph",
+            "description": "404: the node is not in the caller's tenant graph."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 404', function () { pm.response.to.have.status(404); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Not Found",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/graph/nodes/00000000-0000-0000-0000-000000000000/subgraph"
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": \"NotFound\",\n  \"message\": \"Node not found.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get node subgraph (negative: bad asOf)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/graph/nodes/{{nodeId}}/subgraph?asOf=last-year",
+            "description": "400 BadRequest: asOf must be a date (YYYY, YYYY-MM, or YYYY-MM-DD)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Graph curation",
+      "description": "Create, edit, and delete nodes and edges by hand; every change is a graph edit that can be reverted, and deletes record suppressions so re-ingestion does not bring the element back. Run in order.",
+      "item": [
+        {
+          "name": "Create graph node",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/graph/nodes",
+            "description": "Create a curated node in the subject's graph. Tagged curated=true, curatedBy, curatedUtc, lastEditId; ingestion never deletes it. Needs GraphNode Write (resource id is the subject id). Saves curatedNodeId.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subjectId\": \"{{subjectId}}\",\n  \"nodeType\": \"Person\",\n  \"name\": \"Luigi Menabrea\",\n  \"canonicalName\": \"luigi menabrea\",\n  \"content\": \"Italian engineer whose paper on the Analytical Engine Lovelace translated.\",\n  \"labels\": [\n    \"Person\"\n  ],\n  \"tags\": {\n    \"era\": \"Victorian\"\n  },\n  \"reason\": \"Missing from the ingested sources\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('curatedNodeId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Created",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/v1.0/graph/nodes",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"subjectId\": \"{{subjectId}}\",\n  \"nodeType\": \"Person\",\n  \"name\": \"Luigi Menabrea\",\n  \"canonicalName\": \"luigi menabrea\",\n  \"content\": \"Italian engineer whose paper on the Analytical Engine Lovelace translated.\",\n  \"labels\": [\n    \"Person\"\n  ],\n  \"tags\": {\n    \"era\": \"Victorian\"\n  },\n  \"reason\": \"Missing from the ingested sources\"\n}"
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n  \"nodeType\": \"Person\",\n  \"name\": \"Luigi Menabrea\",\n  \"canonicalName\": \"luigi menabrea\",\n  \"content\": \"Italian engineer whose paper on the Analytical Engine Lovelace translated.\",\n  \"labels\": [\n    \"Person\"\n  ],\n  \"tags\": {\n    \"tenantId\": \"ten_8d2kq0w1zr5x\",\n    \"subjectId\": \"sub_4m9p2n7c1t0a\",\n    \"nodeType\": \"Person\",\n    \"canonicalName\": \"luigi menabrea\",\n    \"curated\": \"true\",\n    \"curatedBy\": \"usr_2b7x9k3m1q8d\",\n    \"curatedUtc\": \"2026-12-14T18:22:05.114Z\",\n    \"lastEditId\": \"gedit_7Qm2Lx9Vb4Rt\",\n    \"era\": \"Victorian\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update graph node",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/v1.0/graph/nodes/{{curatedNodeId}}",
+            "description": "Update a node. Omitted fields keep their value; `tags` replaces the non-reserved tags. Records an Update edit. Saves graphEditId (the node's lastEditId).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content\": \"Italian engineer and general; his 1842 paper on the Analytical Engine was translated by Ada Lovelace.\",\n  \"tags\": {\n    \"era\": \"Victorian\",\n    \"nationality\": \"Italian\"\n  },\n  \"reason\": \"Expand the description\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('graphEditId', pm.response.json().tags.lastEditId);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "PUT",
+                "url": "{{baseUrl}}/v1.0/graph/nodes/{{curatedNodeId}}",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"content\": \"Italian engineer and general; his 1842 paper on the Analytical Engine was translated by Ada Lovelace.\",\n  \"tags\": {\n    \"era\": \"Victorian\",\n    \"nationality\": \"Italian\"\n  },\n  \"reason\": \"Expand the description\"\n}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n  \"nodeType\": \"Person\",\n  \"name\": \"Luigi Menabrea\",\n  \"canonicalName\": \"luigi menabrea\",\n  \"content\": \"Italian engineer and general; his 1842 paper on the Analytical Engine was translated by Ada Lovelace.\",\n  \"labels\": [\n    \"Person\"\n  ],\n  \"tags\": {\n    \"tenantId\": \"ten_8d2kq0w1zr5x\",\n    \"subjectId\": \"sub_4m9p2n7c1t0a\",\n    \"nodeType\": \"Person\",\n    \"canonicalName\": \"luigi menabrea\",\n    \"curated\": \"true\",\n    \"curatedBy\": \"usr_2b7x9k3m1q8d\",\n    \"curatedUtc\": \"2026-12-14T18:22:05.114Z\",\n    \"lastEditId\": \"gedit_7Qm2Lx9Vb4Rt\",\n    \"era\": \"Victorian\",\n    \"nationality\": \"Italian\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Create graph edge",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/graph/edges",
+            "description": "Create a curated edge. Both nodes must belong to the same subject (400 otherwise). Structural edge types (DERIVED_FROM_SOURCE, HAS_CELL, HAS_CHUNK) are refused with 409. Saves curatedEdgeId.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromNodeId\": \"{{nodeId}}\",\n  \"toNodeId\": \"{{curatedNodeId}}\",\n  \"edgeType\": \"TRANSLATED_WORK_OF\",\n  \"confidence\": 1.0,\n  \"tags\": {\n    \"year\": \"1843\"\n  },\n  \"reason\": \"Lovelace translated Menabrea's paper\",\n  \"validFrom\": \"1914\",\n  \"validTo\": \"1939\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 201', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('curatedEdgeId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Created",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/v1.0/graph/edges",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"fromNodeId\": \"{{nodeId}}\",\n  \"toNodeId\": \"{{curatedNodeId}}\",\n  \"edgeType\": \"TRANSLATED_WORK_OF\",\n  \"confidence\": 1.0,\n  \"tags\": {\n    \"year\": \"1843\"\n  },\n  \"reason\": \"Lovelace translated Menabrea's paper\"\n}"
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"9a2c7e15-b3d8-4f60-a1e9-5c4b8d7f0e32\",\n  \"edgeType\": \"TRANSLATED_WORK_OF\",\n  \"fromNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n  \"toNodeId\": \"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n  \"tags\": {\n    \"tenantId\": \"ten_8d2kq0w1zr5x\",\n    \"subjectId\": \"sub_4m9p2n7c1t0a\",\n    \"confidence\": \"1\",\n    \"year\": \"1843\",\n    \"curated\": \"true\",\n    \"curatedBy\": \"usr_2b7x9k3m1q8d\",\n    \"curatedUtc\": \"2026-12-14T18:22:05.114Z\",\n    \"lastEditId\": \"gedit_3Hn8Kp5Wz1Yc\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update graph edge",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/v1.0/graph/edges/{{curatedEdgeId}}",
+            "description": "Update an edge. Omitted fields keep their value.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confidence\": 0.95,\n  \"reason\": \"Attribution is secondary\",\n  \"validTo\": \"1941-03\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "PUT",
+                "url": "{{baseUrl}}/v1.0/graph/edges/{{curatedEdgeId}}",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"confidence\": 0.95,\n  \"reason\": \"Attribution is secondary\"\n}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"9a2c7e15-b3d8-4f60-a1e9-5c4b8d7f0e32\",\n  \"edgeType\": \"TRANSLATED_WORK_OF\",\n  \"fromNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n  \"toNodeId\": \"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n  \"tags\": {\n    \"tenantId\": \"ten_8d2kq0w1zr5x\",\n    \"subjectId\": \"sub_4m9p2n7c1t0a\",\n    \"confidence\": \"0.95\",\n    \"year\": \"1843\",\n    \"curated\": \"true\",\n    \"curatedBy\": \"usr_2b7x9k3m1q8d\",\n    \"curatedUtc\": \"2026-12-14T18:22:05.114Z\",\n    \"lastEditId\": \"gedit_9Fd4Js6Ua2Ne\"\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "List graph edits",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/graph/edits?skip=0&maxResults=100&entityId={{curatedNodeId}}",
+            "description": "The subject's graph edits, newest first. `entityId` filters to one node or edge. Needs GraphNode Read."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/graph/edits?skip=0&maxResults=100&entityId={{curatedNodeId}}"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"maxResults\": 100,\n  \"skip\": 0,\n  \"totalRecords\": 2,\n  \"recordsRemaining\": 0,\n  \"endOfResults\": true,\n  \"objects\": [\n    {\n      \"id\": \"gedit_7Qm2Lx9Vb4Rt\",\n      \"tenantId\": \"ten_8d2kq0w1zr5x\",\n      \"subjectId\": \"sub_4m9p2n7c1t0a\",\n      \"entityKind\": \"Node\",\n      \"entityId\": \"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n      \"operation\": \"Update\",\n      \"beforeJson\": \"{\\\"name\\\": \\\"Luigi Menabrea\\\", \\\"content\\\": \\\"Italian engineer whose paper on the Analytical Engine Lovelace translated.\\\"}\",\n      \"afterJson\": \"{\\\"name\\\": \\\"Luigi Menabrea\\\", \\\"content\\\": \\\"Italian engineer and general; his 1842 paper on the Analytical Engine was translated by Ada Lovelace.\\\"}\",\n      \"reason\": \"Expand the description\",\n      \"userId\": \"usr_2b7x9k3m1q8d\",\n      \"revertsEditId\": null,\n      \"revertedByEditId\": null,\n      \"createdUtc\": \"2026-12-14T18:22:05.114Z\"\n    },\n    {\n      \"id\": \"gedit_9Fd4Js6Ua2Ne\",\n      \"tenantId\": \"ten_8d2kq0w1zr5x\",\n      \"subjectId\": \"sub_4m9p2n7c1t0a\",\n      \"entityKind\": \"Node\",\n      \"entityId\": \"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n      \"operation\": \"Create\",\n      \"beforeJson\": null,\n      \"afterJson\": \"{\\\"name\\\": \\\"Luigi Menabrea\\\", \\\"nodeType\\\": \\\"Person\\\"}\",\n      \"reason\": \"Missing from the ingested sources\",\n      \"userId\": \"usr_2b7x9k3m1q8d\",\n      \"revertsEditId\": null,\n      \"revertedByEditId\": null,\n      \"createdUtc\": \"2026-12-14T18:22:05.114Z\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Get graph edit",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/graph/edits/{{graphEditId}}",
+            "description": "One graph edit, with before and after snapshots as JSON strings."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/graph/edits/{{graphEditId}}"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"gedit_7Qm2Lx9Vb4Rt\",\n  \"tenantId\": \"ten_8d2kq0w1zr5x\",\n  \"subjectId\": \"sub_4m9p2n7c1t0a\",\n  \"entityKind\": \"Node\",\n  \"entityId\": \"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n  \"operation\": \"Update\",\n  \"beforeJson\": \"{\\\"name\\\": \\\"Luigi Menabrea\\\", \\\"content\\\": \\\"Italian engineer whose paper on the Analytical Engine Lovelace translated.\\\"}\",\n  \"afterJson\": \"{\\\"name\\\": \\\"Luigi Menabrea\\\", \\\"content\\\": \\\"Italian engineer and general; his 1842 paper on the Analytical Engine was translated by Ada Lovelace.\\\"}\",\n  \"reason\": \"Expand the description\",\n  \"userId\": \"usr_2b7x9k3m1q8d\",\n  \"revertsEditId\": null,\n  \"revertedByEditId\": null,\n  \"createdUtc\": \"2026-12-14T18:22:05.114Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Revert graph edit",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/graph/edits/{{graphEditId}}/revert",
+            "description": "Revert an edit: a create is deleted, an update restores the before snapshot, a delete recreates the node (new id) and its edges whose other end still exists and lifts its suppression. Only the latest unreverted edit for an entity can be reverted (409 otherwise). Needs GraphNode Write.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Keep the shorter description\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/v1.0/graph/edits/{{graphEditId}}/revert",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Keep the shorter description\"\n}"
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"gedit_2Wc6Rv0Lp8Qs\",\n  \"tenantId\": \"ten_8d2kq0w1zr5x\",\n  \"subjectId\": \"sub_4m9p2n7c1t0a\",\n  \"entityKind\": \"Node\",\n  \"entityId\": \"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n  \"operation\": \"Update\",\n  \"beforeJson\": \"{\\\"content\\\": \\\"Italian engineer and general; his 1842 paper on the Analytical Engine was translated by Ada Lovelace.\\\"}\",\n  \"afterJson\": \"{\\\"content\\\": \\\"Italian engineer whose paper on the Analytical Engine Lovelace translated.\\\"}\",\n  \"reason\": \"Keep the shorter description\",\n  \"userId\": \"usr_2b7x9k3m1q8d\",\n  \"revertsEditId\": \"gedit_7Qm2Lx9Vb4Rt\",\n  \"revertedByEditId\": null,\n  \"createdUtc\": \"2026-12-14T18:22:05.114Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Revert graph edit (negative: already reverted)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/graph/edits/{{graphEditId}}/revert",
+            "description": "Refused with 409: the edit was already reverted (run after 'Revert graph edit').",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Second attempt\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 409', function () { pm.response.to.have.status(409); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Conflict",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/v1.0/graph/edits/{{graphEditId}}/revert",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"Second attempt\"\n}"
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": \"Conflict\",\n  \"message\": \"Graph edit gedit_7Qm2Lx9Vb4Rt has already been reverted.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete graph edge",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/v1.0/graph/edges/{{curatedEdgeId}}?suppress=true&reason=Duplicate%20relationship",
+            "description": "Delete an edge. With suppress=true (the default) a suppression on (fromNodeId, toNodeId, edgeType) stops re-ingestion from recreating it. Needs GraphNode Delete. Returns the delete edit."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "DELETE",
+                "url": "{{baseUrl}}/v1.0/graph/edges/{{curatedEdgeId}}?suppress=true&reason=Duplicate%20relationship"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"gedit_9Fd4Js6Ua2Ne\",\n  \"tenantId\": \"ten_8d2kq0w1zr5x\",\n  \"subjectId\": \"sub_4m9p2n7c1t0a\",\n  \"entityKind\": \"Edge\",\n  \"entityId\": \"9a2c7e15-b3d8-4f60-a1e9-5c4b8d7f0e32\",\n  \"operation\": \"Delete\",\n  \"beforeJson\": \"{\\\"id\\\": \\\"9a2c7e15-b3d8-4f60-a1e9-5c4b8d7f0e32\\\", \\\"edgeType\\\": \\\"TRANSLATED_WORK_OF\\\", \\\"fromNodeId\\\": \\\"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\\\", \\\"toNodeId\\\": \\\"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\\\"}\",\n  \"afterJson\": null,\n  \"reason\": \"Duplicate relationship\",\n  \"userId\": \"usr_2b7x9k3m1q8d\",\n  \"revertsEditId\": null,\n  \"revertedByEditId\": null,\n  \"createdUtc\": \"2026-12-14T18:22:05.114Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete graph node",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/v1.0/graph/nodes/{{curatedNodeId}}?suppress=true&reason=Out%20of%20scope",
+            "description": "Delete a node and its edges. With suppress=true (the default) a suppression on (nodeType, canonicalName) stops re-ingestion from recreating it. Needs GraphNode Delete. Returns the delete edit; its before snapshot includes the edges so a revert can restore them."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "DELETE",
+                "url": "{{baseUrl}}/v1.0/graph/nodes/{{curatedNodeId}}?suppress=true&reason=Out%20of%20scope"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"id\": \"gedit_6Ye3Bn7Tm0Dk\",\n  \"tenantId\": \"ten_8d2kq0w1zr5x\",\n  \"subjectId\": \"sub_4m9p2n7c1t0a\",\n  \"entityKind\": \"Node\",\n  \"entityId\": \"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n  \"operation\": \"Delete\",\n  \"beforeJson\": \"{\\\"node\\\": {\\\"id\\\": \\\"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\\\", \\\"nodeType\\\": \\\"Person\\\", \\\"name\\\": \\\"Luigi Menabrea\\\"}, \\\"edges\\\": []}\",\n  \"afterJson\": null,\n  \"reason\": \"Out of scope\",\n  \"userId\": \"usr_2b7x9k3m1q8d\",\n  \"revertsEditId\": null,\n  \"revertedByEditId\": null,\n  \"createdUtc\": \"2026-12-14T18:22:05.114Z\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "List graph suppressions",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/graph/suppressions?skip=0&maxResults=100",
+            "description": "The subject's suppressions. Needs GraphNode Read. Saves graphSuppressionId."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });",
+                  "var data = pm.response.json();",
+                  "if (data.objects.length > 0) { pm.collectionVariables.set('graphSuppressionId', data.objects[0].id); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/graph/suppressions?skip=0&maxResults=100"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"maxResults\": 100,\n  \"skip\": 0,\n  \"totalRecords\": 2,\n  \"recordsRemaining\": 0,\n  \"endOfResults\": true,\n  \"objects\": [\n    {\n      \"id\": \"gsup_5Tq1Gm8Xc3Vb\",\n      \"tenantId\": \"ten_8d2kq0w1zr5x\",\n      \"subjectId\": \"sub_4m9p2n7c1t0a\",\n      \"entityKind\": \"Node\",\n      \"nodeType\": \"Person\",\n      \"canonicalName\": \"luigi menabrea\",\n      \"fromNodeId\": null,\n      \"toNodeId\": null,\n      \"edgeType\": null,\n      \"editId\": \"gedit_6Ye3Bn7Tm0Dk\",\n      \"createdByUserId\": \"usr_2b7x9k3m1q8d\",\n      \"createdUtc\": \"2026-12-14T18:22:05.114Z\"\n    },\n    {\n      \"id\": \"gsup_8Lr4Vw2Hn6Qa\",\n      \"tenantId\": \"ten_8d2kq0w1zr5x\",\n      \"subjectId\": \"sub_4m9p2n7c1t0a\",\n      \"entityKind\": \"Edge\",\n      \"nodeType\": null,\n      \"canonicalName\": null,\n      \"fromNodeId\": \"a3c51f0e-6a0b-4b5e-9d55-2f6a7c1e9b10\",\n      \"toNodeId\": \"d2f8d4b2-0f3a-4e8c-8b61-7d9e2a5f3c44\",\n      \"edgeType\": \"TRANSLATED_WORK_OF\",\n      \"editId\": \"gedit_9Fd4Js6Ua2Ne\",\n      \"createdByUserId\": \"usr_2b7x9k3m1q8d\",\n      \"createdUtc\": \"2026-12-14T18:22:05.114Z\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete graph suppression",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/v1.0/graph/suppressions/{{graphSuppressionId}}",
+            "description": "Lift a suppression so re-ingestion may recreate the element. Needs GraphNode Write."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 204', function () { pm.response.to.have.status(204); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "No Content",
+              "originalRequest": {
+                "method": "DELETE",
+                "url": "{{baseUrl}}/v1.0/graph/suppressions/{{graphSuppressionId}}"
+              },
+              "status": "No Content",
+              "code": 204,
+              "_postman_previewlanguage": "text",
+              "header": [],
+              "body": ""
+            }
+          ]
+        },
+        {
+          "name": "Create graph node (negative: reserved tag)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/graph/nodes",
+            "description": "Refused with 400: tag keys Pneuma manages (tenant, subject, node type, canonical name, source, confidence, rights, authority, curation keys, sha256, ...) cannot be set through the editor.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"subjectId\": \"{{subjectId}}\",\n  \"nodeType\": \"Person\",\n  \"name\": \"Test\",\n  \"tags\": {\n    \"curated\": \"false\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 400', function () { pm.response.to.have.status(400); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Bad Request",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/v1.0/graph/nodes",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"subjectId\": \"{{subjectId}}\",\n  \"nodeType\": \"Person\",\n  \"name\": \"Test\",\n  \"tags\": {\n    \"curated\": \"false\"\n  }\n}"
+                }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": \"BadRequest\",\n  \"message\": \"Tag 'curated' is reserved and cannot be set through the graph editor.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Update graph node (negative: system node)",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/v1.0/graph/nodes/{{systemNodeId}}",
+            "description": "Refused with 409: Source, Cell, Chunk, and CommunitySummary nodes are read-only. Set systemNodeId to a Source node id (List subject graph nodes with includeSystem=true&type=Source).",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Renamed source\",\n  \"reason\": \"Should be refused\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 409', function () { pm.response.to.have.status(409); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Conflict",
+              "originalRequest": {
+                "method": "PUT",
+                "url": "{{baseUrl}}/v1.0/graph/nodes/{{systemNodeId}}",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"Renamed source\",\n  \"reason\": \"Should be refused\"\n}"
+                }
+              },
+              "status": "Conflict",
+              "code": 409,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": \"Conflict\",\n  \"message\": \"Source nodes are system nodes and cannot be edited.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Delete graph node (negative: missing permission)",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/v1.0/graph/nodes/{{nodeId}}?suppress=true",
+            "description": "Refused with 403 for a user whose role grants GraphNode Read and Write but not Delete (for example the built-in Editor role). Set userToken to such a user's bearer token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 403', function () { pm.response.to.have.status(403); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Forbidden",
+              "originalRequest": {
+                "method": "DELETE",
+                "url": "{{baseUrl}}/v1.0/graph/nodes/{{nodeId}}?suppress=true",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{userToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": \"Forbidden\",\n  \"message\": \"Not permitted.\"\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Provenance",
+      "description": "Tamper-evident provenance: verify ingested sources against their recorded SHA-256 hashes, and verify the audit hash chain.",
+      "item": [
+        {
+          "name": "Verify subject provenance",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/provenance/verify?skip=0&maxResults=50",
+            "description": "Re-hash the stored source copy of each of the subject's completed jobs (newest first, paged) and compare it with the sha256 recorded on the job and on the graph Source node. Status is Match, Mismatch, MissingBlob, MissingNode, or NotRecorded (jobs ingested before v0.2.0). Needs Subject Read."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/provenance/verify?skip=0&maxResults=50"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"subjectId\": \"sub_4m9p2n7c1t0a\",\n  \"checked\": 4,\n  \"matched\": 2,\n  \"mismatched\": 1,\n  \"missing\": 0,\n  \"notRecorded\": 1,\n  \"skip\": 0,\n  \"maxResults\": 50,\n  \"endOfResults\": true,\n  \"results\": [\n    {\n      \"jobId\": \"job_4Kd9Pw2Hs7Ly\",\n      \"linkId\": \"lnk_6Vr2Xc8Nq1Bm\",\n      \"sourceUrl\": \"https://en.wikipedia.org/wiki/Ada_Lovelace\",\n      \"sourceNodeId\": \"e9a4b7c2-1d5f-4c38-a6e0-3b8d9f2c1a57\",\n      \"recordedSha256\": \"3f1d9a7c5b2e8f4061d7c9a3b5e2f8d14a6c0b9e7d3f5a1c8e2b4d6f9a0c3e5b\",\n      \"graphSha256\": \"3f1d9a7c5b2e8f4061d7c9a3b5e2f8d14a6c0b9e7d3f5a1c8e2b4d6f9a0c3e5b\",\n      \"actualSha256\": \"3f1d9a7c5b2e8f4061d7c9a3b5e2f8d14a6c0b9e7d3f5a1c8e2b4d6f9a0c3e5b\",\n      \"status\": \"Match\"\n    },\n    {\n      \"jobId\": \"job_1Rt5Ym8Bc3Xw\",\n      \"linkId\": \"lnk_9Gs4Kd1Pv7Ne\",\n      \"sourceUrl\": \"https://www.fourmilab.ch/babbage/sketch.html\",\n      \"sourceNodeId\": \"4c8e2a1b-7d3f-4b9e-a5c0-6f1d8e3b2a94\",\n      \"recordedSha256\": \"8c2e4a6f0b1d3e5f7a9c1b3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f\",\n      \"graphSha256\": \"8c2e4a6f0b1d3e5f7a9c1b3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f\",\n      \"actualSha256\": \"8c2e4a6f0b1d3e5f7a9c1b3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f\",\n      \"status\": \"Match\"\n    },\n    {\n      \"jobId\": \"job_7Hq2Vn6Lw0Js\",\n      \"linkId\": \"lnk_3Bx8Fm5Qr2Tc\",\n      \"sourceUrl\": \"file://notes/lovelace-letters.pdf\",\n      \"sourceNodeId\": \"1e9d3b7a-5c2f-4a8e-b6d0-8f4c2e1a9b73\",\n      \"recordedSha256\": \"8c2e4a6f0b1d3e5f7a9c1b3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f\",\n      \"graphSha256\": \"8c2e4a6f0b1d3e5f7a9c1b3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f\",\n      \"actualSha256\": \"3f1d9a7c5b2e8f4061d7c9a3b5e2f8d14a6c0b9e7d3f5a1c8e2b4d6f9a0c3e5b\",\n      \"status\": \"Mismatch\"\n    },\n    {\n      \"jobId\": \"job_2Pz9Ck4Mf6Ua\",\n      \"linkId\": \"lnk_5Wd1Hs7Ty3Ke\",\n      \"sourceUrl\": \"https://example.org/old-article\",\n      \"sourceNodeId\": null,\n      \"recordedSha256\": null,\n      \"graphSha256\": null,\n      \"actualSha256\": null,\n      \"status\": \"NotRecorded\"\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "Verify audit chain",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/audit/verify?maxRecords=10000",
+            "description": "Walk the sealed audit records in sequence (optionally from fromSequence), recompute each hash, and check each link. `anchorHash` is the first remaining record's previousHash after retention pruning. `unsealedCount` is how many records are waiting for the sealer. System administrators only."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "OK",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/audit/verify?maxRecords=10000"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"valid\": true,\n  \"checked\": 1842,\n  \"firstSequence\": 1,\n  \"lastSequence\": 1842,\n  \"anchorHash\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n  \"brokenAtSequence\": null,\n  \"reason\": null,\n  \"unsealedCount\": 3\n}"
+            },
+            {
+              "name": "OK (broken chain)",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/audit/verify?maxRecords=10000"
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"valid\": false,\n  \"checked\": 917,\n  \"firstSequence\": 1,\n  \"lastSequence\": 917,\n  \"anchorHash\": \"0000000000000000000000000000000000000000000000000000000000000000\",\n  \"brokenAtSequence\": 917,\n  \"reason\": \"Hash mismatch at sequence 917: the record was changed after it was sealed.\",\n  \"unsealedCount\": 0\n}"
+            }
+          ]
+        },
+        {
+          "name": "Verify audit chain (negative: not a system administrator)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/v1.0/audit/verify",
+            "description": "Refused with 403 for a caller who is not a system administrator. Set userToken to a tenant user's bearer token.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{userToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 403', function () { pm.response.to.have.status(403); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Forbidden",
+              "originalRequest": {
+                "method": "GET",
+                "url": "{{baseUrl}}/v1.0/audit/verify",
+                "auth": {
+                  "type": "bearer",
+                  "bearer": [
+                    {
+                      "key": "token",
+                      "value": "{{userToken}}",
+                      "type": "string"
+                    }
+                  ]
+                }
+              },
+              "status": "Forbidden",
+              "code": 403,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": \"Forbidden\",\n  \"message\": \"Not permitted.\"\n}"
+            }
+          ]
+        },
+        {
+          "name": "Verify subject provenance (negative: unknown subject)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/subjects/sub_doesnotexist/provenance/verify",
+            "description": "404: the subject does not exist in the caller's tenant."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 404', function () { pm.response.to.have.status(404); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "response": [
+            {
+              "name": "Not Found",
+              "originalRequest": {
+                "method": "POST",
+                "url": "{{baseUrl}}/v1.0/subjects/sub_doesnotexist/provenance/verify"
+              },
+              "status": "Not Found",
+              "code": 404,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"error\": \"NotFound\",\n  \"message\": \"Subject not found.\"\n}"
+            }
+          ]
         }
       ]
     }

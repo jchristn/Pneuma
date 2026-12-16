@@ -3,10 +3,13 @@ namespace Pneuma.Core.Ingestion.Graph
     using System;
     using System.Collections.Generic;
     using System.Globalization;
+    using System.Linq;
     using System.Threading;
     using System.Threading.Tasks;
+    using Pneuma.Core.Enums;
     using Pneuma.Core.Graph;
     using Pneuma.Core.Integrations.Abstractions;
+    using Pneuma.Core.Ontologies;
 
     /// <summary>
     /// Merges a model-produced candidate subgraph into the live LiteGraph, performing best-effort
@@ -15,9 +18,33 @@ namespace Pneuma.Core.Ingestion.Graph
     /// </summary>
     public class SubgraphMerger
     {
+        #region Public-Members
+
+        /// <summary>
+        /// Facts a curator deleted for the subject being merged. Matching candidate nodes and edges are skipped. Null merges
+        /// everything.
+        /// </summary>
+        public GraphSuppressionSet? Suppressions { get; set; } = null;
+
+        /// <summary>
+        /// Ontology rules in force for the merge. <see cref="OntologyRuleTypeEnum.OneAtATime"/> rules make a newer dated
+        /// relationship close the older one it replaces. Null or empty closes nothing.
+        /// </summary>
+        public List<OntologyRule>? Rules { get; set; } = null;
+
+        /// <summary>The clock used for observed times. Defaults to the system clock; tests may replace it.</summary>
+        public Func<DateTime> UtcNow
+        {
+            get { return _UtcNow; }
+            set { _UtcNow = value ?? throw new ArgumentNullException(nameof(UtcNow)); }
+        }
+
+        #endregion
+
         #region Private-Members
 
         private readonly IGraphRepository _Graph;
+        private Func<DateTime> _UtcNow = () => DateTime.UtcNow;
 
         #endregion
 
@@ -57,6 +84,7 @@ namespace Pneuma.Core.Ingestion.Graph
             }
             foreach (CandidateEdge candidate in subgraph.Edges)
             {
+                NormalizeBounds(candidate);
                 if (String.IsNullOrWhiteSpace(candidate.EdgeType)) continue;
                 candidate.EdgeType = Ontology.CanonicalEdgeType(candidate.EdgeType);
                 normalized++;
@@ -97,6 +125,12 @@ namespace Pneuma.Core.Ingestion.Graph
                     ? candidate.Name
                     : candidate.CanonicalName!;
 
+                if (Suppressions != null && Suppressions.IsNodeSuppressed(candidate.NodeType, canonical))
+                {
+                    result.SuppressedCount++;
+                    continue;
+                }
+
                 GraphNode? existing = await _Graph
                     .FindNodeByCanonicalAsync(candidate.NodeType, canonical, subjectId, token)
                     .ConfigureAwait(false);
@@ -131,7 +165,10 @@ namespace Pneuma.Core.Ingestion.Graph
         /// <summary>
         /// Consolidate the candidate subgraph's relationships into the live graph: a re-asserted edge (same
         /// from/to/type) accumulates weight (noisy-OR) and corroboration count in place rather than duplicating,
-        /// otherwise a new edge is created. Edge types are assumed already canonicalized (see <see cref="Canonicalize"/>).
+        /// otherwise a new edge is created. A re-assertion matches an existing edge only when their valid periods overlap,
+        /// so the same relationship over two separate periods stays two edges; the existing edge's missing bounds are
+        /// filled from the new assertion. Under a one-at-a-time rule, a dated open relationship closes the older open
+        /// relationship it replaces. Edge types are assumed already canonicalized (see <see cref="Canonicalize"/>).
         /// </summary>
         /// <param name="subgraph">Candidate subgraph.</param>
         /// <param name="refToId">Map from candidate node reference to resolved graph node id (from the node merge).</param>
@@ -151,20 +188,48 @@ namespace Pneuma.Core.Ingestion.Graph
             if (refToId == null) throw new ArgumentNullException(nameof(refToId));
 
             EdgeConsolidationResult result = new EdgeConsolidationResult();
+            Dictionary<string, string> typeByRef = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (CandidateNode node in subgraph.Nodes)
+            {
+                if (!String.IsNullOrEmpty(node.Ref) && !typeByRef.ContainsKey(node.Ref)) typeByRef[node.Ref] = node.NodeType;
+            }
 
             foreach (CandidateEdge candidate in subgraph.Edges)
             {
                 if (String.IsNullOrWhiteSpace(candidate.EdgeType)) continue;
                 if (!refToId.TryGetValue(candidate.FromRef, out string? fromId)) continue;
                 if (!refToId.TryGetValue(candidate.ToRef, out string? toId)) continue;
+                NormalizeBounds(candidate);
+                TemporalPeriod period = TemporalPeriod.FromBounds(candidate.ValidFrom, candidate.ValidTo);
+                string? fromType;
+                typeByRef.TryGetValue(candidate.FromRef, out fromType);
+                bool oneAtATime = IsOneAtATime(candidate.EdgeType, fromType);
 
                 double confidence = Math.Clamp(candidate.Confidence, 0.0, 1.0);
+
+                // A curator deleted this relationship with suppression; ingestion must not assert it again.
+                if (Suppressions != null && Suppressions.IsEdgeSuppressed(fromId, toId, candidate.EdgeType))
+                {
+                    result.SuppressedCount++;
+                    continue;
+                }
 
                 // Cross-source consolidation: if this relationship (same from/to/type) already exists — from an
                 // earlier source, or earlier in this same merge — accumulate its weight and corroboration count
                 // in place rather than creating a duplicate edge. Weight uses a noisy-OR so more corroborating
                 // sources push it toward 1.0 without ever exceeding it.
-                GraphEdge? existing = await FindExistingEdgeAsync(fromId, toId, candidate.EdgeType, token).ConfigureAwait(false);
+                GraphEdge? existing = await FindExistingEdgeAsync(fromId, toId, candidate.EdgeType, period, token).ConfigureAwait(false);
+                if (existing != null && !String.IsNullOrEmpty(existing.Id) && IsCurated(existing))
+                {
+                    // A curator set this relationship's confidence; another source still counts as corroboration but does not
+                    // move the confidence or weight.
+                    existing.Tags[Ontology.TagCorroborationCount] = (ReadTagInt(existing, Ontology.TagCorroborationCount, 1) + 1).ToString(CultureInfo.InvariantCulture);
+                    await _Graph.UpdateEdgeAsync(existing, token).ConfigureAwait(false);
+                    if (!result.EdgeIds.Contains(existing.Id)) result.EdgeIds.Add(existing.Id);
+                    result.ConsolidatedCount++;
+                    continue;
+                }
+
                 if (existing != null && !String.IsNullOrEmpty(existing.Id))
                 {
                     double oldWeight = ReadTagDouble(existing, Ontology.TagWeight, ReadTagDouble(existing, Ontology.TagConfidence, 0.0));
@@ -175,10 +240,12 @@ namespace Pneuma.Core.Ingestion.Graph
                     existing.Tags[Ontology.TagWeight] = newWeight.ToString("F4", CultureInfo.InvariantCulture);
                     existing.Tags[Ontology.TagCorroborationCount] = (oldCount + 1).ToString(CultureInfo.InvariantCulture);
                     existing.Tags[Ontology.TagConfidence] = bestConfidence.ToString("F3", CultureInfo.InvariantCulture);
+                    FillBounds(existing, candidate);
 
                     await _Graph.UpdateEdgeAsync(existing, token).ConfigureAwait(false);
                     if (!result.EdgeIds.Contains(existing.Id)) result.EdgeIds.Add(existing.Id);
                     result.ConsolidatedCount++;
+                    if (oneAtATime) result.SupersededCount += await SupersedeAsync(existing, token).ConfigureAwait(false);
                     continue;
                 }
 
@@ -192,16 +259,20 @@ namespace Pneuma.Core.Ingestion.Graph
                         { Ontology.TagConfidence, confidence.ToString("F3", CultureInfo.InvariantCulture) },
                         { Ontology.TagWeight, confidence.ToString("F4", CultureInfo.InvariantCulture) },
                         { Ontology.TagCorroborationCount, "1" },
-                        { Ontology.TagAssertedByJob, jobId }
+                        { Ontology.TagAssertedByJob, jobId },
+                        { Ontology.TagObservedUtc, UtcNow().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture) }
                     }
                 };
                 if (!String.IsNullOrEmpty(sourceNodeId)) edge.Tags[Ontology.TagSourceId] = sourceNodeId!;
+                if (!String.IsNullOrEmpty(candidate.ValidFrom)) edge.Tags[Ontology.TagValidFrom] = candidate.ValidFrom!;
+                if (!String.IsNullOrEmpty(candidate.ValidTo)) edge.Tags[Ontology.TagValidTo] = candidate.ValidTo!;
 
                 GraphEdge created = await _Graph.CreateEdgeAsync(edge, token).ConfigureAwait(false);
                 if (!String.IsNullOrEmpty(created.Id))
                 {
                     result.EdgeIds.Add(created.Id);
                     result.CreatedCount++;
+                    if (oneAtATime) result.SupersededCount += await SupersedeAsync(created, token).ConfigureAwait(false);
                 }
             }
 
@@ -250,22 +321,122 @@ namespace Pneuma.Core.Ingestion.Graph
         #region Private-Methods
 
         /// <summary>
-        /// Find an existing edge of the given type between two nodes (in that direction), or null. Used to
-        /// consolidate a re-asserted relationship rather than creating a duplicate.
+        /// Find an existing edge of the given type between two nodes (in that direction) whose valid period overlaps
+        /// <paramref name="period"/>, or null. Used to consolidate a re-asserted relationship rather than creating a
+        /// duplicate.
         /// </summary>
-        private async Task<GraphEdge?> FindExistingEdgeAsync(string fromId, string toId, string edgeType, CancellationToken token)
+        private async Task<GraphEdge?> FindExistingEdgeAsync(string fromId, string toId, string edgeType, TemporalPeriod period, CancellationToken token)
         {
             List<GraphEdge> edges = await _Graph.GetEdgesAsync(fromId, token).ConfigureAwait(false);
             foreach (GraphEdge edge in edges)
             {
                 if (String.Equals(edge.FromNodeId, fromId, StringComparison.Ordinal)
                     && String.Equals(edge.ToNodeId, toId, StringComparison.Ordinal)
-                    && String.Equals(edge.EdgeType, edgeType, StringComparison.Ordinal))
+                    && String.Equals(edge.EdgeType, edgeType, StringComparison.Ordinal)
+                    && TemporalPeriod.FromTags(edge.Tags).Overlaps(period))
                 {
                     return edge;
                 }
             }
             return null;
+        }
+
+        /// <summary>
+        /// Close the relationships a dated, open relationship replaces under a one-at-a-time rule: every other open edge of
+        /// the same type from the same node that started earlier (or has no start) ends where <paramref name="edge"/>
+        /// starts. When another open edge starts later instead, <paramref name="edge"/> is the historical one and ends where
+        /// the earliest of those starts. Curated edges are never changed.
+        /// </summary>
+        /// <returns>The number of edges closed.</returns>
+        private async Task<int> SupersedeAsync(GraphEdge edge, CancellationToken token)
+        {
+            string? validFrom = TagValue(edge, Ontology.TagValidFrom);
+            DateTime? start = TemporalPeriod.StartOf(validFrom);
+            if (!start.HasValue || TemporalPeriod.EndOf(TagValue(edge, Ontology.TagValidTo)).HasValue) return 0;
+
+            List<GraphEdge> siblings = await _Graph.GetEdgesAsync(edge.FromNodeId, token).ConfigureAwait(false);
+            int closed = 0;
+            GraphEdge? successor = null;
+            DateTime? successorStart = null;
+            foreach (GraphEdge sibling in siblings)
+            {
+                if (String.Equals(sibling.Id, edge.Id, StringComparison.Ordinal)) continue;
+                if (!String.Equals(sibling.FromNodeId, edge.FromNodeId, StringComparison.Ordinal)) continue;
+                if (String.Equals(sibling.ToNodeId, edge.ToNodeId, StringComparison.Ordinal)) continue;
+                if (!String.Equals(sibling.EdgeType, edge.EdgeType, StringComparison.Ordinal)) continue;
+                if (TemporalPeriod.EndOf(TagValue(sibling, Ontology.TagValidTo)).HasValue) continue;
+
+                DateTime? siblingStart = TemporalPeriod.StartOf(TagValue(sibling, Ontology.TagValidFrom));
+                if (!siblingStart.HasValue || siblingStart.Value < start.Value)
+                {
+                    if (IsCurated(sibling)) continue;
+                    sibling.Tags[Ontology.TagValidTo] = validFrom!;
+                    sibling.Tags[Ontology.TagSupersededBy] = edge.Id;
+                    await _Graph.UpdateEdgeAsync(sibling, token).ConfigureAwait(false);
+                    closed++;
+                }
+                else if (siblingStart.Value > start.Value && (!successorStart.HasValue || siblingStart.Value < successorStart.Value))
+                {
+                    successor = sibling;
+                    successorStart = siblingStart;
+                }
+            }
+
+            if (successor != null && !IsCurated(edge))
+            {
+                edge.Tags[Ontology.TagValidTo] = TagValue(successor, Ontology.TagValidFrom)!;
+                edge.Tags[Ontology.TagSupersededBy] = successor.Id;
+                await _Graph.UpdateEdgeAsync(edge, token).ConfigureAwait(false);
+                closed++;
+            }
+            return closed;
+        }
+
+        private bool IsOneAtATime(string edgeType, string? fromNodeType)
+        {
+            if (Rules == null || Rules.Count == 0) return false;
+            return Rules.Any(r => r.RuleType == OntologyRuleTypeEnum.OneAtATime
+                && OntologyTypeResolver.Same(r.EdgeType, edgeType)
+                && (String.IsNullOrWhiteSpace(r.NodeType) || (fromNodeType != null && OntologyTypeResolver.Same(r.NodeType, fromNodeType))));
+        }
+
+        /// <summary>Normalize a candidate's valid-time bounds, dropping any that do not parse and both when they are reversed.</summary>
+        private static void NormalizeBounds(CandidateEdge candidate)
+        {
+            candidate.ValidFrom = TemporalPeriod.Normalize(candidate.ValidFrom);
+            candidate.ValidTo = TemporalPeriod.Normalize(candidate.ValidTo);
+            DateTime? start = TemporalPeriod.StartOf(candidate.ValidFrom);
+            DateTime? end = TemporalPeriod.EndOf(candidate.ValidTo);
+            if (start.HasValue && end.HasValue && start.Value > end.Value)
+            {
+                candidate.ValidFrom = null;
+                candidate.ValidTo = null;
+            }
+        }
+
+        /// <summary>Copy the candidate's bounds onto an existing edge that has none, without reversing the period.</summary>
+        private static void FillBounds(GraphEdge existing, CandidateEdge candidate)
+        {
+            string? from = TagValue(existing, Ontology.TagValidFrom);
+            string? to = TagValue(existing, Ontology.TagValidTo);
+            string? newFrom = String.IsNullOrEmpty(from) ? candidate.ValidFrom : from;
+            string? newTo = String.IsNullOrEmpty(to) ? candidate.ValidTo : to;
+            DateTime? start = TemporalPeriod.StartOf(newFrom);
+            DateTime? end = TemporalPeriod.EndOf(newTo);
+            if (start.HasValue && end.HasValue && start.Value > end.Value) return;
+            if (!String.IsNullOrEmpty(newFrom)) existing.Tags[Ontology.TagValidFrom] = newFrom!;
+            if (!String.IsNullOrEmpty(newTo)) existing.Tags[Ontology.TagValidTo] = newTo!;
+        }
+
+        private static string? TagValue(GraphEdge edge, string key)
+        {
+            if (edge.Tags != null && edge.Tags.TryGetValue(key, out string? value) && !String.IsNullOrEmpty(value)) return value;
+            return null;
+        }
+
+        private static bool IsCurated(GraphEdge edge)
+        {
+            return edge.Tags != null && edge.Tags.TryGetValue(Ontology.TagCurated, out string? value) && String.Equals(value, Ontology.CuratedTrue, StringComparison.OrdinalIgnoreCase);
         }
 
         private static double ReadTagDouble(GraphEdge edge, string key, double fallback)

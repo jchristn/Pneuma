@@ -120,6 +120,47 @@ namespace Pneuma.Sdk
             return SendAsync<HealthResponse>(HttpMethod.Get, "/v1.0/api/health", null, token);
         }
 
+        /// <summary>
+        /// Liveness probe. Returns 200 <c>{ status: "live" }</c> while the process is running.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Probe response.</returns>
+        public async Task<HealthStatusResponse> GetHealthLiveAsync(CancellationToken token = default)
+        {
+            HealthStatusResponse response = await SendAsync<HealthStatusResponse>(HttpMethod.Get, "/v1.0/api/health/live", null, token).ConfigureAwait(false);
+            response.StatusCode = 200;
+            return response;
+        }
+
+        /// <summary>
+        /// Readiness probe. A 503 (not ready) does not throw: the response is returned with
+        /// <see cref="HealthStatusResponse.StatusCode"/> 503 and a status of "starting" or "unavailable".
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Probe response.</returns>
+        /// <exception cref="PneumaException">Thrown for statuses other than 2xx and 503.</exception>
+        public async Task<HealthStatusResponse> GetHealthReadyAsync(CancellationToken token = default)
+        {
+            try
+            {
+                HealthStatusResponse response = await SendAsync<HealthStatusResponse>(HttpMethod.Get, "/v1.0/api/health/ready", null, token).ConfigureAwait(false);
+                response.StatusCode = 200;
+                return response;
+            }
+            catch (PneumaException ex) when (ex.StatusCode == 503)
+            {
+                HealthStatusResponse? notReady = null;
+                if (!string.IsNullOrWhiteSpace(ex.ResponseBody))
+                {
+                    try { notReady = JsonSerializer.Deserialize<HealthStatusResponse>(ex.ResponseBody, _Json); }
+                    catch (JsonException) { notReady = null; }
+                }
+                notReady ??= new HealthStatusResponse { Status = "unavailable" };
+                notReady.StatusCode = 503;
+                return notReady;
+            }
+        }
+
         #endregion
 
         #region Public-Methods-Tokens
@@ -481,6 +522,22 @@ namespace Pneuma.Sdk
             AddEnumPairs(pairs, query);
             string path = "/v1.0/audit" + QueryString(pairs.ToArray());
             return SendAsync<EnumerationResult<AuditRecord>>(HttpMethod.Get, path, null, token);
+        }
+
+        /// <summary>Verify the tamper-evident audit hash chain (system administrator).</summary>
+        /// <param name="fromSequence">Sequence to start from, or null for the beginning of the chain.</param>
+        /// <param name="maxRecords">Maximum number of records to check.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The verification result.</returns>
+        public Task<AuditVerifyResult> VerifyAuditChainAsync(long? fromSequence = null, int maxRecords = 10000, CancellationToken token = default)
+        {
+            List<(string, string?)> pairs = new List<(string, string?)>
+            {
+                ("fromSequence", fromSequence.HasValue ? fromSequence.Value.ToString(CultureInfo.InvariantCulture) : null),
+                ("maxRecords", maxRecords.ToString(CultureInfo.InvariantCulture))
+            };
+            string path = "/v1.0/audit/verify" + QueryString(pairs.ToArray());
+            return SendAsync<AuditVerifyResult>(HttpMethod.Get, path, null, token);
         }
 
         #endregion
@@ -1789,6 +1846,16 @@ namespace Pneuma.Sdk
             return SendAsync<List<GraphNode>>(HttpMethod.Get, "/v1.0/graph/nodes/" + Escape(id) + "/neighbors", null, token);
         }
 
+        /// <summary>Get the neighbors of a knowledge-graph node joined by a relationship valid at a date.</summary>
+        /// <param name="id">Node identifier.</param>
+        /// <param name="asOf">Date (<c>YYYY</c>, <c>YYYY-MM</c>, or <c>YYYY-MM-DD</c>); null returns every neighbor.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>List of adjacent nodes.</returns>
+        public Task<List<GraphNode>> GetGraphNeighborsAsync(string id, string? asOf, CancellationToken token = default)
+        {
+            return SendAsync<List<GraphNode>>(HttpMethod.Get, "/v1.0/graph/nodes/" + Escape(id) + "/neighbors" + QueryString(("asOf", asOf)), null, token);
+        }
+
         /// <summary>Get the edges (relationships) for a knowledge-graph node.</summary>
         /// <param name="id">Node identifier.</param>
         /// <param name="token">Cancellation token.</param>
@@ -1796,6 +1863,233 @@ namespace Pneuma.Sdk
         public Task<List<GraphEdge>> GetGraphEdgesAsync(string id, CancellationToken token = default)
         {
             return SendAsync<List<GraphEdge>>(HttpMethod.Get, "/v1.0/graph/nodes/" + Escape(id) + "/edges", null, token);
+        }
+
+        /// <summary>Get the edges (relationships) for a knowledge-graph node that were valid at a date.</summary>
+        /// <param name="id">Node identifier.</param>
+        /// <param name="asOf">Date (<c>YYYY</c>, <c>YYYY-MM</c>, or <c>YYYY-MM-DD</c>); null returns every edge. Undated edges always count.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>List of edges.</returns>
+        public Task<List<GraphEdge>> GetGraphEdgesAsync(string id, string? asOf, CancellationToken token = default)
+        {
+            return SendAsync<List<GraphEdge>>(HttpMethod.Get, "/v1.0/graph/nodes/" + Escape(id) + "/edges" + QueryString(("asOf", asOf)), null, token);
+        }
+
+        /// <summary>List a subject's knowledge-graph nodes, sorted by name.</summary>
+        /// <param name="subjectId">Subject identifier.</param>
+        /// <param name="type">Only nodes of this type, or null.</param>
+        /// <param name="q">Case-insensitive substring matched against name or canonical name, or null.</param>
+        /// <param name="includeSystem">Include system node types (Source, Cell, and similar).</param>
+        /// <param name="query">Optional paging (skip, maxResults).</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>A page of nodes.</returns>
+        public Task<EnumerationResult<GraphNode>> ListSubjectGraphNodesAsync(string subjectId, string? type = null, string? q = null, bool includeSystem = false, EnumerationQuery? query = null, CancellationToken token = default)
+        {
+            List<(string, string?)> pairs = new List<(string, string?)>
+            {
+                ("type", type),
+                ("q", q),
+                ("includeSystem", includeSystem ? "true" : null)
+            };
+            AddEnumPairs(pairs, query);
+            string path = "/v1.0/subjects/" + Escape(subjectId) + "/graph/nodes" + QueryString(pairs.ToArray());
+            return SendAsync<EnumerationResult<GraphNode>>(HttpMethod.Get, path, null, token);
+        }
+
+        /// <summary>Get the node types present in a subject's graph, with counts.</summary>
+        /// <param name="subjectId">Subject identifier.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Node types and counts.</returns>
+        public Task<SubjectGraphTypes> GetSubjectGraphTypesAsync(string subjectId, CancellationToken token = default)
+        {
+            return SendAsync<SubjectGraphTypes>(HttpMethod.Get, "/v1.0/subjects/" + Escape(subjectId) + "/graph/types", null, token);
+        }
+
+        /// <summary>Get the nodes and edges around a knowledge-graph node.</summary>
+        /// <param name="id">Node identifier.</param>
+        /// <param name="depth">Hops to expand.</param>
+        /// <param name="maxNodes">Maximum nodes to return.</param>
+        /// <param name="maxEdges">Maximum edges to return.</param>
+        /// <param name="asOf">Optional date (<c>YYYY</c>, <c>YYYY-MM</c>, or <c>YYYY-MM-DD</c>): keep only relationships valid then.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The subgraph.</returns>
+        public Task<GraphSubgraph> GetGraphSubgraphAsync(string id, int depth = 1, int maxNodes = 100, int maxEdges = 300, string? asOf = null, CancellationToken token = default)
+        {
+            string path = "/v1.0/graph/nodes/" + Escape(id) + "/subgraph" + QueryString(
+                ("depth", depth.ToString(CultureInfo.InvariantCulture)),
+                ("maxNodes", maxNodes.ToString(CultureInfo.InvariantCulture)),
+                ("maxEdges", maxEdges.ToString(CultureInfo.InvariantCulture)),
+                ("asOf", asOf));
+            return SendAsync<GraphSubgraph>(HttpMethod.Get, path, null, token);
+        }
+
+        /// <summary>Find the shortest undirected path between two knowledge-graph nodes.</summary>
+        /// <param name="fromNodeId">Starting node identifier.</param>
+        /// <param name="toNodeId">Ending node identifier.</param>
+        /// <param name="maxDepth">Maximum path length to search.</param>
+        /// <param name="asOf">Optional date (<c>YYYY</c>, <c>YYYY-MM</c>, or <c>YYYY-MM-DD</c>): follow only relationships valid then.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The path, with <see cref="GraphPathResult.Found"/> false when none exists within the depth.</returns>
+        public Task<GraphPathResult> FindGraphPathAsync(string fromNodeId, string toNodeId, int maxDepth = 4, string? asOf = null, CancellationToken token = default)
+        {
+            string path = "/v1.0/graph/path" + QueryString(
+                ("from", fromNodeId),
+                ("to", toNodeId),
+                ("maxDepth", maxDepth.ToString(CultureInfo.InvariantCulture)),
+                ("asOf", asOf));
+            return SendAsync<GraphPathResult>(HttpMethod.Get, path, null, token);
+        }
+
+        /// <summary>Get where a knowledge-graph node came from: its sources and excerpts that mention it.</summary>
+        /// <param name="id">Node identifier.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The node's provenance.</returns>
+        public Task<GraphNodeProvenance> GetGraphNodeProvenanceAsync(string id, CancellationToken token = default)
+        {
+            return SendAsync<GraphNodeProvenance>(HttpMethod.Get, "/v1.0/graph/nodes/" + Escape(id) + "/provenance", null, token);
+        }
+
+        #endregion
+
+        #region Public-Methods-Graph-Curation
+
+        /// <summary>Create a curated knowledge-graph node.</summary>
+        /// <param name="request">The node to create.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The created node.</returns>
+        public Task<GraphNode> CreateGraphNodeAsync(GraphNodeCreateRequest request, CancellationToken token = default)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            return SendAsync<GraphNode>(HttpMethod.Post, "/v1.0/graph/nodes", request, token);
+        }
+
+        /// <summary>Update a knowledge-graph node. Omitted fields keep their value.</summary>
+        /// <param name="id">Node identifier.</param>
+        /// <param name="request">The changes.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The updated node.</returns>
+        public Task<GraphNode> UpdateGraphNodeAsync(string id, GraphNodeUpdateRequest request, CancellationToken token = default)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            return SendAsync<GraphNode>(HttpMethod.Put, "/v1.0/graph/nodes/" + Escape(id), request, token);
+        }
+
+        /// <summary>Delete a knowledge-graph node and its edges.</summary>
+        /// <param name="id">Node identifier.</param>
+        /// <param name="suppress">Record a suppression so re-ingestion does not recreate the node (default true, as on the server).</param>
+        /// <param name="reason">Free-text reason recorded on the graph edit.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The delete edit.</returns>
+        public Task<GraphEdit> DeleteGraphNodeAsync(string id, bool suppress = true, string? reason = null, CancellationToken token = default)
+        {
+            string path = "/v1.0/graph/nodes/" + Escape(id) + QueryString(("suppress", suppress ? "true" : "false"), ("reason", reason));
+            return SendAsync<GraphEdit>(HttpMethod.Delete, path, null, token);
+        }
+
+        /// <summary>Create a curated knowledge-graph edge.</summary>
+        /// <param name="request">The edge to create.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The created edge.</returns>
+        public Task<GraphEdge> CreateGraphEdgeAsync(GraphEdgeCreateRequest request, CancellationToken token = default)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            return SendAsync<GraphEdge>(HttpMethod.Post, "/v1.0/graph/edges", request, token);
+        }
+
+        /// <summary>Update a knowledge-graph edge. Omitted fields keep their value.</summary>
+        /// <param name="id">Edge identifier.</param>
+        /// <param name="request">The changes.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The updated edge.</returns>
+        public Task<GraphEdge> UpdateGraphEdgeAsync(string id, GraphEdgeUpdateRequest request, CancellationToken token = default)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            return SendAsync<GraphEdge>(HttpMethod.Put, "/v1.0/graph/edges/" + Escape(id), request, token);
+        }
+
+        /// <summary>Delete a knowledge-graph edge.</summary>
+        /// <param name="id">Edge identifier.</param>
+        /// <param name="suppress">Record a suppression so re-ingestion does not recreate the edge (default true, as on the server).</param>
+        /// <param name="reason">Free-text reason recorded on the graph edit.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The delete edit.</returns>
+        public Task<GraphEdit> DeleteGraphEdgeAsync(string id, bool suppress = true, string? reason = null, CancellationToken token = default)
+        {
+            string path = "/v1.0/graph/edges/" + Escape(id) + QueryString(("suppress", suppress ? "true" : "false"), ("reason", reason));
+            return SendAsync<GraphEdit>(HttpMethod.Delete, path, null, token);
+        }
+
+        /// <summary>List a subject's graph edits, newest first.</summary>
+        /// <param name="subjectId">Subject identifier.</param>
+        /// <param name="entityId">Only edits to this node or edge, or null.</param>
+        /// <param name="query">Optional paging (skip, maxResults).</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>A page of edits.</returns>
+        public Task<EnumerationResult<GraphEdit>> ListGraphEditsAsync(string subjectId, string? entityId = null, EnumerationQuery? query = null, CancellationToken token = default)
+        {
+            List<(string, string?)> pairs = new List<(string, string?)> { ("entityId", entityId) };
+            AddEnumPairs(pairs, query);
+            string path = "/v1.0/subjects/" + Escape(subjectId) + "/graph/edits" + QueryString(pairs.ToArray());
+            return SendAsync<EnumerationResult<GraphEdit>>(HttpMethod.Get, path, null, token);
+        }
+
+        /// <summary>Get a graph edit.</summary>
+        /// <param name="id">Graph edit identifier.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The edit.</returns>
+        public Task<GraphEdit> GetGraphEditAsync(string id, CancellationToken token = default)
+        {
+            return SendAsync<GraphEdit>(HttpMethod.Get, "/v1.0/graph/edits/" + Escape(id), null, token);
+        }
+
+        /// <summary>Revert a graph edit. The server answers 409 when the edit is already reverted or superseded.</summary>
+        /// <param name="id">Graph edit identifier.</param>
+        /// <param name="reason">Free-text reason recorded on the reverting edit.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The reverting edit.</returns>
+        public Task<GraphEdit> RevertGraphEditAsync(string id, string? reason = null, CancellationToken token = default)
+        {
+            return SendAsync<GraphEdit>(HttpMethod.Post, "/v1.0/graph/edits/" + Escape(id) + "/revert", new GraphEditRevertRequest { Reason = reason }, token);
+        }
+
+        /// <summary>List a subject's graph suppressions.</summary>
+        /// <param name="subjectId">Subject identifier.</param>
+        /// <param name="query">Optional paging (skip, maxResults).</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>A page of suppressions.</returns>
+        public Task<EnumerationResult<GraphSuppression>> ListGraphSuppressionsAsync(string subjectId, EnumerationQuery? query = null, CancellationToken token = default)
+        {
+            List<(string, string?)> pairs = new List<(string, string?)>();
+            AddEnumPairs(pairs, query);
+            string path = "/v1.0/subjects/" + Escape(subjectId) + "/graph/suppressions" + QueryString(pairs.ToArray());
+            return SendAsync<EnumerationResult<GraphSuppression>>(HttpMethod.Get, path, null, token);
+        }
+
+        /// <summary>Lift a graph suppression so re-ingestion may recreate the element.</summary>
+        /// <param name="id">Graph suppression identifier.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        public Task DeleteGraphSuppressionAsync(string id, CancellationToken token = default)
+        {
+            return SendCoreAsync(HttpMethod.Delete, "/v1.0/graph/suppressions/" + Escape(id), null, token);
+        }
+
+        #endregion
+
+        #region Public-Methods-Provenance
+
+        /// <summary>Verify a page of a subject's ingested sources against their recorded SHA-256 hashes.</summary>
+        /// <param name="subjectId">Subject identifier.</param>
+        /// <param name="skip">Completed jobs to skip (newest first).</param>
+        /// <param name="maxResults">Jobs to check on this page.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The verification result.</returns>
+        public Task<ProvenanceVerifyResult> VerifySubjectProvenanceAsync(string subjectId, int skip = 0, int maxResults = 50, CancellationToken token = default)
+        {
+            string path = "/v1.0/subjects/" + Escape(subjectId) + "/provenance/verify" + QueryString(
+                ("skip", skip.ToString(CultureInfo.InvariantCulture)),
+                ("maxResults", maxResults.ToString(CultureInfo.InvariantCulture)));
+            return SendAsync<ProvenanceVerifyResult>(HttpMethod.Post, path, null, token);
         }
 
         #endregion
