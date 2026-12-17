@@ -282,7 +282,7 @@ namespace Test.Shared.Suites
                                 server.Server.StartupComplete = false;
                                 Expect(await Call(HttpMethod.Get, url + "/ready", null, null, ct), 503, "\"status\":\"starting\"");
                                 server.Server.StartupComplete = true;
-                                Expect(await Call(HttpMethod.Get, url, null, null, ct), 200, "0.2.0");
+                                Expect(await Call(HttpMethod.Get, url, null, null, ct), 200, "0.3.0");
                             }
                         }),
 

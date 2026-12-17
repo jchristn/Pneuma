@@ -61,7 +61,7 @@ server:
   replicaCount: 1
   image:
     repository: jchristn77/pneuma-server
-    tag: "v0.2.0"
+    tag: "v0.3.0"
     pullPolicy: IfNotPresent
   # Name of an existing Secret with a `pneuma.json` key. When set, the chart does not render pneuma.json and
   # `server.config` plus the Pneuma entries in `secrets` are ignored for the server.
@@ -323,19 +323,19 @@ dashboards:
     enabled: true
     image:
       repository: jchristn77/pneuma-admin-ui
-      tag: "v0.2.0"
+      tag: "v0.3.0"
       pullPolicy: IfNotPresent
   subject:
     enabled: true
     image:
       repository: jchristn77/pneuma-subject-ui
-      tag: "v0.2.0"
+      tag: "v0.3.0"
       pullPolicy: IfNotPresent
   user:
     enabled: true
     image:
       repository: jchristn77/pneuma-user-ui
-      tag: "v0.2.0"
+      tag: "v0.3.0"
       pullPolicy: IfNotPresent
   # Shared by the three dashboards.
   replicaCount: 1
@@ -360,7 +360,7 @@ postgres:
   enabled: true
   image:
     repository: jchristn77/pneuma-postgres
-    tag: "v0.2.0"
+    tag: "v0.3.0"
     pullPolicy: IfNotPresent
   username: "pneuma"
   # Pneuma's own database. LiteGraph, RecallDB, and Less3 use the databases named under `databases`, which the

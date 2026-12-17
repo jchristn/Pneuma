@@ -271,7 +271,7 @@ namespace Pneuma.Server
 
         private void ConfigureRoutes()
         {
-            new HealthRoutes("0.2.0", _Database, () => _StartupComplete).Register(_Server);
+            new HealthRoutes("0.3.0", _Database, () => _StartupComplete).Register(_Server);
             new AuthRoutes(_Database, _Authentication).Register(_Server);
             new TenantRoutes(_Database, _Authorization, _Authentication.Cipher, _Provisioning).Register(_Server);
             new UserRoutes(_Database, _Authorization).Register(_Server);

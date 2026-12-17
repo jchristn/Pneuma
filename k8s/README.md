@@ -19,7 +19,7 @@ value under `secrets`, and for production set `postgres.enabled=false` with `ext
 
 | Path | Contents |
 |---|---|
-| `helm/pneuma/Chart.yaml` | Chart 0.2.0, app 0.2.0 |
+| `helm/pneuma/Chart.yaml` | Chart 0.3.0, app 0.3.0 |
 | `helm/pneuma/values.yaml` | Every value, commented |
 | `helm/pneuma/values.schema.json` | Type and enum checks for the main values |
 | `helm/pneuma/templates/server/` | Server Deployment, Service, `pneuma.json` Secret, PVCs, ServiceMonitor |

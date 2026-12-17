@@ -13,7 +13,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Authors>Joel Christner</Authors>
     <Product>Pneuma</Product>
     <ServerGarbageCollection>true</ServerGarbageCollection>

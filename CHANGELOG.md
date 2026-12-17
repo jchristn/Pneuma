@@ -6,6 +6,11 @@ between releases, and the project will adopt semantic versioning at its stable 1
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
+Images are tagged `v0.3.0`; `docker/compose.yaml` and the Helm chart point at them. Upgrading runs migrations 40 and 41
+on first start. See `NEW_CRAWLERS_PLAN.md` for the design.
+
 ### New crawlers
 
 - **SharePoint Online (C1).** A `SharePoint` crawl plan type reads the document libraries of SharePoint Online sites through Microsoft Graph, signing in as an Entra ID application with a client secret or a certificate. Delta queries mean later runs read only changes; a file is re-ingested when its `cTag` changes, and a rename or move only updates its link. An expired delta link (410) falls back to a full listing that is reconciled with what the plan holds. The connectivity test reports sign-in, Graph, each site, and each library. Base URLs are settings, for national clouds.

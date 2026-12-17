@@ -4,7 +4,7 @@
 <h1 align="center">Pneuma — breathing life into your information</h1>
 
 <p align="center">
-  <strong>v0.2.0 · ALPHA</strong><br>
+  <strong>v0.3.0 · ALPHA</strong><br>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/C%23-.NET-512bd4.svg" alt="C# / .NET">
   <img src="https://img.shields.io/badge/Docker-Compose-2496ed.svg" alt="Docker Compose">
@@ -348,12 +348,12 @@ REST_API.md · MCP_API.md · TELEMETRY.md · CHANGELOG.md
 Pneuma's five images (`jchristn77/pneuma-server`, `-postgres`, `-admin-ui`, `-subject-ui`, `-user-ui`) are built and pushed with the repo-root `build-*.sh` (macOS/Linux) or `build-*.bat` (Windows) scripts, each taking a version tag:
 
 ```bash
-./build-all.sh v0.2.0         # build + push all five
-./build-server.sh v0.2.0      # just the server
-./build-admin-ui.sh v0.2.0    # just the admin dashboard
+./build-all.sh v0.3.0         # build + push all five
+./build-server.sh v0.3.0      # just the server
+./build-admin-ui.sh v0.3.0    # just the admin dashboard
 ```
 
-On Windows, use the matching `.bat` script (`build-all.bat v0.2.0`).
+On Windows, use the matching `.bat` script (`build-all.bat v0.3.0`).
 
 Each script uses `docker buildx` to publish multi-architecture (`linux/amd64` + `linux/arm64`) images tagged `:latest` and `:<tag>`. The Compose stack references the pinned images, so a deployment `docker compose pull`s rather than building from source.
 

@@ -1,6 +1,6 @@
 {
   "name": "pneuma-user-dashboard",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Pneuma user dashboard — fan-facing exploration experience for the Pneuma knowledge graph.",

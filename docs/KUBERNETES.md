@@ -5,12 +5,12 @@ stack as `docker/compose.yaml`:
 
 | Component | Image | Default |
 |---|---|---|
-| Pneuma server | `jchristn77/pneuma-server:v0.2.0` | on |
-| Admin, subject, and user dashboards | `jchristn77/pneuma-{admin,subject,user}-ui:v0.2.0` | on |
+| Pneuma server | `jchristn77/pneuma-server:v0.3.0` | on |
+| Admin, subject, and user dashboards | `jchristn77/pneuma-{admin,subject,user}-ui:v0.3.0` | on |
 | DocumentAtom | `jchristn77/documentatom:v3.0.0` | on |
 | RecallDB server | `jchristn77/recalldb-server:v0.2.1` | on |
 | LiteGraph | `jchristn77/litegraph:v9.0.0` | on |
-| Postgres with pgvector | `jchristn77/pneuma-postgres:v0.2.0` | on (evaluation only) |
+| Postgres with pgvector | `jchristn77/pneuma-postgres:v0.3.0` | on (evaluation only) |
 | Less3 (S3-compatible blob store) | `jchristn77/less3:v4.0.0` | on |
 | RecallDB dashboard, LiteGraph UI | `jchristn77/recalldb-dashboard:v0.2.1`, `jchristn77/litegraph-ui:v9.0.0` | on |
 | DocumentAtom UI, Less3 UI | `jchristn77/documentatom-ui:v3.0.0`, `jchristn77/less3-ui:v4.0.0` | off |
@@ -151,7 +151,7 @@ The main values. See `k8s/helm/pneuma/values.yaml` for every value and its comme
 | Value | Default | Description |
 |---|---|---|
 | `server.replicaCount` | `1` | Server replicas. More than one needs Postgres and a shared blob store (see "Scaling"). |
-| `server.image.tag` | `v0.2.0` | Server image tag. The dashboards and Postgres have their own `image.tag`. |
+| `server.image.tag` | `v0.3.0` | Server image tag. The dashboards and Postgres have their own `image.tag`. |
 | `server.resources` | 500m / 1Gi requested, 2 / 4Gi limit | Server CPU and memory. |
 | `server.config` | mirrors `docker/pneuma.json` | Rendered into `pneuma.json`. |
 | `server.config.database.type` | `Postgresql` | `Sqlite` is possible for one replica with a volume, but not recommended here. |

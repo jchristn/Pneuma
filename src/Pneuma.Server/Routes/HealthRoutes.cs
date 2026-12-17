@@ -25,7 +25,7 @@ namespace Pneuma.Server.Routes
         /// <param name="startupComplete">Returns true once startup has finished (null means always).</param>
         public HealthRoutes(string version, DatabaseDriverBase? db = null, Func<bool>? startupComplete = null)
         {
-            _Version = version ?? "0.2.0";
+            _Version = version ?? "0.3.0";
             _Db = db;
             _StartupComplete = startupComplete ?? (() => true);
         }

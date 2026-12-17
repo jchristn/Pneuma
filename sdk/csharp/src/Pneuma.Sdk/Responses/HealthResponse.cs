@@ -14,7 +14,7 @@ namespace Pneuma.Sdk.Responses
         public string ServiceName { get; set; } = "pneuma-server";
 
         /// <summary>Service version.</summary>
-        public string Version { get; set; } = "0.2.0";
+        public string Version { get; set; } = "0.3.0";
 
         /// <summary>Current UTC time.</summary>
         public DateTime TimeUtc { get; set; } = DateTime.UtcNow;
