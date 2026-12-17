@@ -5,12 +5,14 @@ import Modal from '../Modal';
 import LabelTagEditor, { toLabelTagPayload } from '../LabelTagEditor';
 import ConnectivityResultView from './ConnectivityResultView';
 import SqlMappingEditor from './SqlMappingEditor';
+import FieldGuidance from './FieldGuidance';
 import { usesMapping, mappingToForm, formToMapping } from './sqlMapping';
-import { settingsProperty, settingsToForm, formToSettings, fieldApplies, linesToList } from './crawlUtils';
+import { settingsProperty, settingsToForm, formToSettings, fieldApplies, guidanceFor, linesToList } from './crawlUtils';
 
 // One settings field rendered from the type catalog's schema.
-function SchemaField({ field, value, onChange, secretSet, clear, onClear }) {
+function SchemaField({ field, guidance, value, onChange, secretSet, clear, onClear }) {
   const { t } = useTranslation();
+  const [showGuidance, setShowGuidance] = useState(false);
   const id = `crawl-field-${field.name}`;
   const label = `${field.label}${field.required ? ' *' : ''}`;
   if (field.kind === 'boolean') {
@@ -59,7 +61,14 @@ function SchemaField({ field, value, onChange, secretSet, clear, onClear }) {
   }
   return (
     <div className="form-group">
-      <label htmlFor={id} className="has-tip" title={field.help}>{label}</label>
+      <div className="field-label-row">
+        <label htmlFor={id} className="has-tip" title={field.help}>{label}</label>
+        {guidance.length > 0 && (
+          <button type="button" className="info-button" aria-expanded={showGuidance} aria-controls={`${id}-guidance`}
+            title={t('crawl.guidanceTip')} aria-label={`${field.label}: ${t('crawl.guidanceTip')}`} onClick={() => setShowGuidance((v) => !v)}>i</button>
+        )}
+      </div>
+      {showGuidance && guidance.length > 0 && <FieldGuidance id={`${id}-guidance`} guidance={guidance} />}
       {input}
       {field.help && <small className="field-hint">{field.help}</small>}
     </div>
@@ -214,7 +223,7 @@ function CrawlPlanFormModal({ plan = null, duplicateOf = null, types = [], subje
         {types.length === 0 && <div className="field-full empty-message">{t('crawl.noTypes')}</div>}
         {fields.filter((f) => fieldApplies(f, values)).map((f) => (
           <div key={f.name} className={f.kind === 'list' || f.multiline ? 'field-full' : ''}>
-            <SchemaField field={f} value={values[f.name] ?? ''} secretSet={secretsSet.includes(f.name)}
+            <SchemaField field={f} guidance={guidanceFor(f, values)} value={values[f.name] ?? ''} secretSet={secretsSet.includes(f.name)}
               clear={clearSecrets.includes(f.name)}
               onClear={(c) => setClearSecrets((prev) => (c ? [...prev, f.name] : prev.filter((n) => n !== f.name)))}
               onChange={(v) => setValues((prev) => ({ ...prev, [f.name]: v }))} />

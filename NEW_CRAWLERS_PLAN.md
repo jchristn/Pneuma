@@ -89,7 +89,8 @@ a mapping naming a type or edge outside the ontology, and duplicate keys.
 
 **As built (2026-12-16).** Refinements made while implementing:
 
-- The query runs as a subquery; Pneuma adds the watermark, the ordering on (version, key), and the row limit in each
+- A stored procedure or several statements run as written, and every run reads the whole result.
+- A single SELECT runs as a subquery; Pneuma adds the watermark, the ordering on (version, key), and the row limit in each
   provider's dialect, with parameters. The watermark is kept in `crawlplanstates` and committed only when a run succeeds.
 - Every run scans the keys, which finds deleted rows and also rows committed late with an old version value.
 - PostgreSQL, MySQL, and SQLite use read-only transactions. SQL Server has none, so its transaction is always rolled back.

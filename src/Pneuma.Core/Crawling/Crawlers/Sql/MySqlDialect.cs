@@ -15,6 +15,12 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         /// <inheritdoc />
         internal override async Task<DbTransaction> BeginReadOnlyAsync(DbConnection connection, CancellationToken token)
         {
+            using (DbCommand command = connection.CreateCommand())
+            {
+                // For a transaction that a procedure starts itself; the pool clears it.
+                command.CommandText = "SET SESSION TRANSACTION READ ONLY";
+                await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
             return await ((MySqlConnection)connection).BeginTransactionAsync(IsolationLevel.RepeatableRead, true, token).ConfigureAwait(false);
         }
 
@@ -40,6 +46,8 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
                 SslMode = SslModeOf(settings.Encryption),
                 // A hostile server could otherwise ask for files from the machine Pneuma runs on.
                 AllowLoadLocalInfile = false,
+                // Procedures return output parameters in @variables.
+                AllowUserVariables = true,
                 PersistSecurityInfo = false,
                 AutoEnlist = false,
                 ConvertZeroDateTime = false,

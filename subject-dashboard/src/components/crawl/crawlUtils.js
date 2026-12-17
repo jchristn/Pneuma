@@ -62,6 +62,11 @@ export function fieldApplies(field, values) {
   return (field.dependsOnValues || []).includes(values?.[field.dependsOn]);
 }
 
+// The longer guidance of a field that applies to the values chosen so far (query conventions of the chosen database).
+export function guidanceFor(field, values) {
+  return (field.guidance || []).filter((g) => !g.dependsOn || values?.[g.dependsOn] === g.dependsOnValue);
+}
+
 // Form values -> settings object. Empty secrets are omitted so the server keeps the stored value, and so are fields
 // that do not apply.
 export function formToSettings(fields, values) {

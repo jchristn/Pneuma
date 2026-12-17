@@ -51,6 +51,7 @@ namespace Test.Shared
                     SqlCrawlerSuite.Build(),
                     SqlMappingSuite.Build(),
                     SqlDialectSuite.Build(),
+                    SqlProcedureSuite.Build(),
                     LinkRefreshSuite.Build(),
                     OntologySuite.Build(),
                     OntologyPipelineSuite.Build(),

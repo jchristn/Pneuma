@@ -1911,7 +1911,7 @@
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/crawl-plans",
-            "description": "Ingest the rows of a query as documents. Give the server as hostname, port, databaseName, schema (PostgreSQL only), username, and password; for Sqlite give filename instead. The password is write-only. Use a read-only database user. The version column lets later runs read only changed rows.",
+            "description": "Ingest the rows of a query as documents. The query may be a SELECT, a stored procedure call (EXEC dbo.ListArticles, CALL list_articles()), or several statements that end in a result. Give the server as hostname, port, databaseName, schema (PostgreSQL only), username, and password; for Sqlite give filename instead. The password is write-only. Use a read-only database user. The version column lets later runs read only changed rows.",
             "header": [
               {
                 "key": "Content-Type",

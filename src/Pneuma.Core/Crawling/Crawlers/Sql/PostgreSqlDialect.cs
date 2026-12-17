@@ -20,7 +20,9 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
             using (DbCommand command = connection.CreateCommand())
             {
                 command.Transaction = transaction;
-                command.CommandText = "SET TRANSACTION READ ONLY";
+                // Once a transaction has read something it cannot be made writable again. The session setting covers a
+                // transaction that the query starts itself; the pool clears it.
+                command.CommandText = "SET TRANSACTION READ ONLY; SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY; SELECT 1";
                 await command.ExecuteNonQueryAsync(token).ConfigureAwait(false);
             }
             return transaction;

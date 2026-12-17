@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fieldApplies, formToSettings, settingsToForm } from './crawlUtils';
+import { fieldApplies, formToSettings, guidanceFor, settingsToForm } from './crawlUtils';
 
 const server = { dependsOn: 'provider', dependsOnValues: ['PostgreSql', 'MySql', 'SqlServer'] };
 const fields = [
@@ -23,5 +23,12 @@ describe('crawl settings form', () => {
     expect(formToSettings(fields, values)).toEqual({ provider: 'PostgreSql', hostname: 'db', password: 'x', query: 'SELECT 1' });
     expect(formToSettings(fields, { ...values, port: '6543' }).port).toBe(6543);
     expect(formToSettings(fields, { ...values, provider: 'Sqlite' })).toEqual({ provider: 'Sqlite', filename: '/left/over.db', query: 'SELECT 1' });
+  });
+
+  it('offers the guidance of the chosen database, and guidance that always applies', () => {
+    const query = { guidance: [{ title: 'MySQL', dependsOn: 'provider', dependsOnValue: 'MySql' }, { title: 'SQLite', dependsOn: 'provider', dependsOnValue: 'Sqlite' }] };
+    expect(guidanceFor(query, { provider: 'Sqlite' }).map((g) => g.title)).toEqual(['SQLite']);
+    expect(guidanceFor({ guidance: [{ title: 'Always' }] }, {}).length).toBe(1);
+    expect(guidanceFor({ name: 'x' }, {})).toEqual([]);
   });
 });

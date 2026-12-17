@@ -946,11 +946,12 @@ label.has-tip, dt.has-tip { text-decoration: underline dotted var(--color-border
 .ff-group-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-secondary); font-weight: 600; }
 .ff-row { display: flex; gap: 6px; align-items: center; }
 .ff-input { flex: 1; min-width: 0; padding: 6px 9px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 0.85rem; }
-.ff-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 1px solid var(--color-border); border-radius: 6px; background: transparent; color: var(--color-text-secondary); cursor: pointer; flex: 0 0 auto; }
+.ff-icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 1px solid var(--color-border); border-radius: 6px; background: transparent; color: var(--color-text-secondary); cursor: pointer; flex: 0 0 auto; padding: 0; }
 .ff-icon:hover { background: var(--color-surface); }
 .ff-del:hover { color: var(--color-danger); border-color: var(--color-danger); }
 .ff-add:hover { color: var(--color-primary); border-color: var(--color-primary); }
 .ff-add-empty { align-self: flex-start; }
+.ff-icon svg { flex: 0 0 auto; }
 
 /* ---- Retrieval scope filter (Ask) ----------------------------------------- */
 .scope-row { display: flex; justify-content: flex-start; margin-top: 10px; }
@@ -1094,3 +1095,14 @@ label.has-tip, dt.has-tip { text-decoration: underline dotted var(--color-border
 /* Operation details: a label/value table with three pairs per row on wide screens, one on narrow. */
 .kv-grid.op-details { grid-template-columns: repeat(3, max-content minmax(0, 1fr)); }
 @media (max-width: 900px) { .kv-grid.op-details { grid-template-columns: max-content minmax(0, 1fr); } }
+
+/* ---- Crawl plan form: the (i) next to a label, and the guidance it opens ---- */
+.field-label-row { display: flex; align-items: center; gap: 6px; }
+.field-label-row > label { margin: 0; }
+.info-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 18px; height: 18px; padding: 0; border: 1px solid var(--color-primary); border-radius: 50%; background: transparent; color: var(--color-primary); font: italic 700 12px/1 Georgia, serif; cursor: pointer; }
+.info-button:hover, .info-button[aria-expanded="true"] { background: var(--color-primary); color: #fff; }
+.field-guidance { margin: 6px 0; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface-alt); color: var(--color-text); font-size: 0.8rem; line-height: 1.5; }
+.field-guidance ul { margin: 6px 0 0; padding-left: 18px; list-style: disc; }
+.field-guidance li { margin: 4px 0; overflow-wrap: anywhere; }
+.field-guidance code { padding: 1px 4px; border-radius: 4px; background: var(--color-surface); white-space: pre-wrap; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.field-guidance code.code-block { display: block; margin-top: 4px; padding: 6px 8px; }

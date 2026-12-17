@@ -14,6 +14,9 @@ namespace Pneuma.Sdk.Responses
         /// <summary>Help text.</summary>
         public string Help { get; set; } = string.Empty;
 
+        /// <summary>Longer guidance, shown on request; empty when there is none.</summary>
+        public List<CrawlSettingGuidance> Guidance { get; set; } = new List<CrawlSettingGuidance>();
+
         /// <summary>string, integer, boolean, list, choice, or secret.</summary>
         public string Kind { get; set; } = "string";
 

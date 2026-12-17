@@ -45,7 +45,7 @@ namespace Test.Shared.Suites
                         await using (DatabaseDriverBase db = await TestDatabase.CreateAsync(ct).ConfigureAwait(false))
                         {
                             await CreateAsync(db, ct).ConfigureAwait(false);
-                            foreach (string query in new[] { "DELETE FROM dialect_rows", "SELECT * FROM dialect_rows; DELETE FROM dialect_rows", "SELECT * FROM dialect_rows) x; DELETE FROM dialect_rows; SELECT * FROM (SELECT * FROM dialect_rows" })
+                            foreach (string query in new[] { "DELETE FROM dialect_rows", "COMMIT; DELETE FROM dialect_rows; SELECT * FROM dialect_rows", "SELECT * FROM dialect_rows; DELETE FROM dialect_rows", "SELECT * FROM dialect_rows) x; DELETE FROM dialect_rows; SELECT * FROM (SELECT * FROM dialect_rows" })
                             {
                                 CrawlPlan plan = Plan(db, "num", null);
                                 plan.Sql!.Query = query;

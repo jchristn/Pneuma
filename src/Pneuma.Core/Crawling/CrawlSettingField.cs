@@ -17,6 +17,9 @@ namespace Pneuma.Core.Crawling
         /// <summary>Help text.</summary>
         public string Help { get; set; } = String.Empty;
 
+        /// <summary>Longer guidance, shown on request; empty when there is none.</summary>
+        public List<CrawlSettingGuidance> Guidance { get; set; } = new List<CrawlSettingGuidance>();
+
         /// <summary>Field kind: string, integer, boolean, list (of strings), choice, or secret.</summary>
         public string Kind { get; set; } = "string";
 

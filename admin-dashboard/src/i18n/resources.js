@@ -849,6 +849,7 @@ const en = {
       secretNotSetPlaceholder: 'Not set',
       clearSecret: 'Clear',
       clearSecretTip: 'Remove the stored value when you save.',
+      guidanceTip: 'Show or hide guidance and examples',
       include: 'Include patterns',
       includeTip: 'Globs an object key must match to be kept (* any characters, ? one character). Empty keeps everything.',
       exclude: 'Exclude patterns',

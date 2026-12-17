@@ -20,9 +20,10 @@ namespace Pneuma.Core.Crawling.Crawlers
     using Pneuma.Core.Serialization;
 
     /// <summary>
-    /// Crawls the rows of a SQL query. Each row is an object: a document in Document mode, or graph nodes and relationships in
+    /// Crawls the rows of a SQL query or stored procedure. Each row is an object: a document in Document mode, or graph nodes and relationships in
     /// Mapping mode. With a version column, later runs read only the rows past the last watermark; every run also reads the
-    /// keys, because a version column cannot show that a row was deleted.
+    /// keys, because a version column cannot show that a row was deleted. A stored procedure cannot be filtered, so every run
+    /// reads its whole result.
     /// </summary>
     public class SqlCrawler : IIncrementalCrawler
     {
@@ -35,7 +36,7 @@ namespace Pneuma.Core.Crawling.Crawlers
         public string DisplayName => "SQL database";
 
         /// <inheritdoc />
-        public string Description => "Ingests the rows of a query against PostgreSQL, MySQL, SQL Server, or SQLite, read-only. Each row becomes a document, or is mapped straight to graph nodes and relationships without a model. With a version column later runs read only changed rows; deleted rows are found by comparing keys.";
+        public string Description => "Ingests the rows of a query or stored procedure against PostgreSQL, MySQL, SQL Server, or SQLite, read-only. Each row becomes a document, or is mapped straight to graph nodes and relationships without a model. With a version column later runs read only changed rows; deleted rows are found by comparing keys.";
 
         #endregion
 
@@ -47,6 +48,8 @@ namespace Pneuma.Core.Crawling.Crawlers
 
         private readonly DatabaseDriverBase _Db;
         private readonly SqliteFilePolicy _Files;
+        private readonly SqlRowCache _Rows = new SqlRowCache();
+        private readonly SemaphoreSlim[] _Gates = Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
         #endregion
 
@@ -109,7 +112,7 @@ namespace Pneuma.Core.Crawling.Crawlers
             {
                 if (!await StepAsync(result, "connection", "Connected to the database.", "Check the hostname, port, database name, username, password, and encryption.",
                     async () => { reader = await SqlReader.OpenAsync(settings, _Files, token).ConfigureAwait(false); }).ConfigureAwait(false)) return result;
-                if (!await StepAsync(result, "query", "The query ran.", "The query runs as a subquery: use a single SELECT without ORDER BY, and name every column.",
+                if (!await StepAsync(result, "query", "The query ran.", "See the (i) next to Query for what this database accepts, and give every column its own name.",
                     () => reader!.DescribeAsync(token)).ConfigureAwait(false)) return result;
 
                 List<string> missing = MissingColumns(reader!, settings);
@@ -149,13 +152,25 @@ namespace Pneuma.Core.Crawling.Crawlers
             using (SqlReader reader = await SqlReader.OpenAsync(settings, _Files, token).ConfigureAwait(false))
             {
                 await DescribeAsync(reader, settings, token).ConfigureAwait(false);
-                await reader.RequireUniqueKeysAsync(token).ConfigureAwait(false);
+                if (reader.IsSubquery) await reader.RequireUniqueKeysAsync(token).ConfigureAwait(false);
                 string keyColumn = reader.Key.Name;
                 void Receive(SqlRow row)
                 {
                     CrawledObject obj = Describe(plan, settings, reader, row, form);
                     if (!listed.Add(obj.Key)) throw new InvalidOperationException(reader.DuplicateMessage(obj.Key));
                     listing.Objects.Add(obj);
+                }
+
+                if (!reader.IsSubquery)
+                {
+                    SqlRowWindow window = SqlRowCache.NewWindow();
+                    await reader.ReadAllAsync(row =>
+                    {
+                        Receive(row);
+                        window.Add(SqlValue.Text(row.Value(keyColumn)), row);
+                    }, token).ConfigureAwait(false);
+                    _Rows.Save(SourceOf(plan, settings), window);
+                    return listing;
                 }
 
                 if (reader.Version == null)
@@ -206,16 +221,7 @@ namespace Pneuma.Core.Crawling.Crawlers
         public async Task<ResolvedContent> OpenAsync(CrawlPlan plan, string key, CancellationToken token)
         {
             SqlCrawlSettings settings = Settings(plan);
-            List<SqlRow> rows = new List<SqlRow>();
-            using (SqlReader reader = await SqlReader.OpenAsync(settings, _Files, token).ConfigureAwait(false))
-            {
-                await DescribeAsync(reader, settings, token).ConfigureAwait(false);
-                await reader.ReadKeysAsync(null, new List<string> { key }, rows.Add, token).ConfigureAwait(false);
-                if (rows.Count == 0) throw new IngestionHardFailException(IngestionStageEnum.ContentRetrieval, IngestionFailureCategoryEnum.NoContent, "The query no longer returns a row with key '" + key + "'. The next run removes it.");
-                if (rows.Count > 1) throw new InvalidOperationException(reader.DuplicateMessage(key));
-            }
-
-            SqlRow row = rows[0];
+            SqlRow row = await RowAsync(plan, settings, key, token).ConfigureAwait(false);
             if (!IsMapping(settings)) return new ResolvedContent { Bytes = Encoding.UTF8.GetBytes(SqlTemplate.Render(settings.Template, row)), DeclaredDocumentType = "Text" };
             SqlGraphMapper mapper = new SqlGraphMapper(plan.Id, settings.Mapping!, settings.Query);
             return new ResolvedContent
@@ -230,6 +236,51 @@ namespace Pneuma.Core.Crawling.Crawlers
         #endregion
 
         #region Private-Methods
+
+        private async Task<SqlRow> RowAsync(CrawlPlan plan, SqlCrawlSettings settings, string key, CancellationToken token)
+        {
+            if (new SqlStatement(settings.Query, settings.Provider).Subquery != null) return await ReadRowAsync(plan, settings, key, token).ConfigureAwait(false);
+            string source = SourceOf(plan, settings);
+            SqlRow? held = _Rows.Find(source, key);
+            if (held != null) return held;
+            // Jobs of a plan that miss at the same time wait for one of them to run the procedure, and then find their rows.
+            SemaphoreSlim gate = _Gates[Convert.ToByte(source.Substring(0, 2), 16) % _Gates.Length];
+            await gate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                return _Rows.Find(source, key) ?? await ReadRowAsync(plan, settings, key, token).ConfigureAwait(false);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        private async Task<SqlRow> ReadRowAsync(CrawlPlan plan, SqlCrawlSettings settings, string key, CancellationToken token)
+        {
+            List<SqlRow> rows = new List<SqlRow>();
+            using (SqlReader reader = await SqlReader.OpenAsync(settings, _Files, token).ConfigureAwait(false))
+            {
+                await DescribeAsync(reader, settings, token).ConfigureAwait(false);
+                SqlRowWindow window = SqlRowCache.NewWindow();
+                if (reader.IsSubquery) await reader.ReadKeysAsync(null, new List<string> { key }, rows.Add, token).ConfigureAwait(false);
+                else
+                {
+                    string keyColumn = reader.Key.Name;
+                    await reader.ReadAllAsync(row =>
+                    {
+                        string rowKey = SqlValue.Text(row.Value(keyColumn));
+                        if (rowKey == key) rows.Add(row);
+                        // Rows are ingested roughly in order, so the ones after this are wanted next.
+                        if (rows.Count > 0) window.Add(rowKey, row);
+                    }, token).ConfigureAwait(false);
+                }
+                if (rows.Count == 0) throw new IngestionHardFailException(IngestionStageEnum.ContentRetrieval, IngestionFailureCategoryEnum.NoContent, "The query no longer returns a row with key '" + key + "'. The next run removes it.");
+                if (rows.Count > 1) throw new InvalidOperationException(reader.DuplicateMessage(key));
+                if (!reader.IsSubquery) _Rows.Save(SourceOf(plan, settings), window);
+                return rows[0];
+            }
+        }
 
         private static async Task DescribeAsync(SqlReader reader, SqlCrawlSettings settings, CancellationToken token)
         {
@@ -298,6 +349,13 @@ namespace Pneuma.Core.Crawling.Crawlers
             string text = settings.Query + "\u001f" + settings.Mode + "\u001f" + settings.KeyColumn + "\u001f" + settings.VersionColumn + "\u001f" +
                 (IsMapping(settings) ? Json.Serialize(settings.Mapping!) : settings.Template);
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 4).ToLowerInvariant();
+        }
+
+        /// <summary>What identifies a procedure's result: the plan, what it runs, and where and as whom.</summary>
+        private static string SourceOf(CrawlPlan plan, SqlCrawlSettings settings)
+        {
+            string text = String.Join("\u001f", plan.TenantId, plan.Id, settings.Provider, settings.Hostname, settings.Port, settings.DatabaseName, settings.Schema, settings.Username, settings.Password, settings.Encryption, settings.KeyColumn, settings.Query);
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
         }
 
         private static bool IsMapping(SqlCrawlSettings settings)

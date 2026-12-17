@@ -206,7 +206,7 @@ The connectivity test reports the settings, the sign-in (`token`), Microsoft Gra
 
 ### SQL databases
 
-Runs one query against PostgreSQL, MySQL, SQL Server, or SQLite and ingests its rows. Each row is one object.
+Runs one query or stored procedure against PostgreSQL, MySQL, SQL Server, or SQLite and ingests its rows. Each row is one object.
 
 **Use a read-only database user.** Pneuma runs the query in a read-only transaction on PostgreSQL, MySQL, and SQLite, and
 in a transaction it always rolls back on SQL Server. That is a safety net. A user who can only read the tables involved is
@@ -227,17 +227,39 @@ to whatever host they name.
 - **SQLite.** `filename` is an absolute path or a `file:` URI on the Pneuma server, and is the only connection setting. The
   file must be under a folder listed in `Crawling.AllowedLocalRoots` in `pneuma.json`, like local folder
   plans. Links that lead out of those folders are refused. With no folder listed, SQLite plans are refused.
-- **Query.** `query` is a single `SELECT`. Pneuma wraps it as a subquery to add its own conditions and ordering, so leave
-  out `ORDER BY`, name every column, and on SQL Server do not start with `WITH` (use a view).
+- **Query.** `query` is a `SELECT`, a stored procedure call, or several statements that end in a result. Give every column
+  its own name. See [Queries and stored procedures](#queries-and-stored-procedures).
 - **Key.** `keyColumn` identifies a row. A null key, or a key in two rows, fails the run and the error names it.
 - **Version.** `versionColumn` (optional) must grow whenever a row changes: `updated_at`, a row version, or the key itself
   for a table that is only appended to. Index it together with the key.
 - **Limits.** `commandTimeoutSeconds` (default 60) applies to each statement, and `batchSize` (default 2000) is how many
   rows are read at a time.
 
-**How runs work:**
+#### Queries and stored procedures
 
-- **With a version column** later runs read only rows past the last (version, key) pair, so rows that share a version are
+| Database | Stored procedure | Notes |
+|----------|------------------|-------|
+| PostgreSQL | `CALL list_articles('c'); FETCH ALL FROM c` | A procedure returns rows only through a cursor. A function is simpler: `SELECT * FROM list_articles()`. |
+| MySQL | `CALL list_articles('public', @total)` | Output parameters need a variable. Leave out `DELIMITER`. |
+| SQL Server | `EXEC dbo.ListArticles @Category = 'public'` | `DECLARE` and temporary tables work. Leave out `GO`. |
+| SQLite | None | One `SELECT`, which may start with `WITH`. |
+
+- **A single `SELECT`** runs as a subquery, so Pneuma can add conditions and read only changed rows. `ORDER BY`, comments,
+  and a final semicolon are fine. So is a leading `WITH`, except on SQL Server, where it counts as the next case.
+- **Anything else** (a procedure, several statements) runs exactly as written, and its first result is used. It cannot be
+  filtered, so every run reads the whole result. With a version column, a row is ingested again when its version differs;
+  without one, when any value differs. A column that is different on every run, such as the current time, therefore
+  ingests every row every time unless there is a version column.
+- **Rows held in memory.** Rows are ingested one at a time, and a procedure cannot be asked for one row. Pneuma keeps up to
+  64 MB of a procedure's rows in memory for ten minutes, and runs it again for rows it no longer holds. Ingesting a source
+  again within ten minutes of a run may use the row as that run read it.
+- **Nothing is saved.** On PostgreSQL and MySQL a procedure that writes fails, even to create a temporary table. On SQL
+  Server changes are undone, unless the procedure itself defeats that, so use a user who cannot write. `COMMIT`,
+  `ROLLBACK`, and statements that start a transaction are refused in the query.
+
+#### How SQL runs work
+
+- **With a version column** later runs of a `SELECT` read only rows past the last (version, key) pair, so rows that share a version are
   neither skipped nor repeated. The position is saved only when the run succeeds. Rows whose version is null are compared
   on every run.
 - **Without one** every row is read and compared by a hash of its values.
@@ -249,8 +271,9 @@ to whatever host they name.
 - **Editing** the query, key, version, title, template, mode, or mapping re-ingests every row.
 
 **Document mode** (`mode: "Document"`) turns each row into text that goes through the normal pipeline. `template` uses
-`{{column}}` placeholders, for example `{{title}}\n\n{{body}}`. Without a template, the text is a `column: value` line for
-each column. `titleColumn` names the link.
+`{{column}}` placeholders, for example `{{title}}\n\n{{body}}`, filled in once per row. The names must be columns the query
+returns; case does not matter, and an empty value leaves its place blank. Without a template, the text is a `column: value`
+line for each column that has a value. `titleColumn` names the link.
 
 **Mapping mode** (`mode: "Mapping"`) turns each row into graph nodes and relationships. No model is called. The subject must
 use an approved ontology version, and the mapping is checked against it when the plan is saved, when it is tested, and at

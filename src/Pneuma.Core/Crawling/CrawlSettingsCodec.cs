@@ -94,6 +94,8 @@ namespace Pneuma.Core.Crawling
                 if (attr.Options != null) field.Options = attr.Options.ToList();
                 if (attr.DependsOnValues != null) field.DependsOnValues = attr.DependsOnValues.ToList();
                 if (!attr.Secret) field.Default = FormatDefault(prop.GetValue(defaults));
+                foreach (CrawlSettingGuidanceAttribute guidance in prop.GetCustomAttributes<CrawlSettingGuidanceAttribute>())
+                    field.Guidance.Add(new CrawlSettingGuidance { Title = guidance.Title, Lines = guidance.Lines.ToList(), DependsOn = guidance.DependsOn, DependsOnValue = guidance.DependsOnValue });
                 fields.Add(field);
             }
             return fields;

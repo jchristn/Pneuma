@@ -13,12 +13,16 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
     using Pneuma.Core.Crawling;
 
     /// <summary>
-    /// Runs a plan's query over one connection and one read-only transaction. The query is always a subquery; the conditions,
-    /// order, and limit around it are Pneuma's, with every value passed as a parameter. Rows are read in batches.
+    /// Runs a plan's query over one connection and one read-only transaction. A single query is a subquery; the conditions,
+    /// order, and limit around it are Pneuma's, with every value passed as a parameter, and rows are read in batches. A stored
+    /// procedure or several statements run once, as written, and <see cref="ReadAllAsync"/> reads the result.
     /// </summary>
     internal sealed class SqlReader : IDisposable
     {
         #region Public-Members
+
+        /// <summary>True when the query runs as a subquery; false when it runs as written and only <see cref="ReadAllAsync"/> reads it.</summary>
+        internal bool IsSubquery => _Statement.Subquery != null;
 
         /// <summary>The query's columns, once <see cref="DescribeAsync"/> has run.</summary>
         internal List<SqlColumn> Columns { get; } = new List<SqlColumn>();
@@ -39,7 +43,10 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         private readonly SqlDialect _Dialect;
         private readonly DbConnection _Connection;
         private readonly string _From;
+        private readonly SqlStatement _Statement;
         private DbTransaction? _Transaction = null;
+        private DbCommand? _ResultCommand = null;
+        private DbDataReader? _Result = null;
 
         #endregion
 
@@ -50,8 +57,9 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
             _Settings = settings;
             _Dialect = dialect;
             _Connection = connection;
+            _Statement = new SqlStatement(settings.Query, settings.Provider);
             // The line breaks keep a trailing "-- comment" in the query from swallowing the closing parenthesis.
-            _From = "FROM (\n" + (settings.Query ?? String.Empty).Trim().TrimEnd(';').TrimEnd() + "\n) pneuma_source";
+            _From = "FROM (\n" + _Statement.Subquery + "\n) pneuma_source";
         }
 
         /// <summary>Connect and start the read-only transaction.</summary>
@@ -90,21 +98,40 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 8).ToLowerInvariant();
         }
 
-        /// <summary>Compile the query and read its columns.</summary>
+        /// <summary>Compile the query, or run it when it runs as written, and read its columns.</summary>
         /// <param name="token">Cancellation token.</param>
+        /// <exception cref="InvalidOperationException">Thrown when the query is refused or returns no result.</exception>
         internal async Task DescribeAsync(CancellationToken token)
         {
             Columns.Clear();
+            if (_Statement.Refusal != null) throw new InvalidOperationException(_Statement.Refusal);
+            if (!IsSubquery)
+            {
+                await ExecuteAsync(token).ConfigureAwait(false);
+                return;
+            }
             using (DbCommand command = Command())
             {
                 command.CommandText = _Dialect.Select("*", _From, 1);
                 using (DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
                 {
                     await reader.ReadAsync(token).ConfigureAwait(false);
-                    for (int i = 0; i < reader.FieldCount; i++)
-                        Columns.Add(new SqlColumn { Name = reader.GetName(i), Type = reader.GetFieldType(i) ?? typeof(string), DatabaseType = reader.GetDataTypeName(i) ?? String.Empty });
+                    AddColumns(reader);
                 }
             }
+        }
+
+        /// <summary>Read every row of a query that runs as written, once, after <see cref="DescribeAsync"/>.</summary>
+        /// <param name="receive">Called with each row.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <exception cref="InvalidOperationException">Thrown when the result was already read.</exception>
+        internal async Task ReadAllAsync(Action<SqlRow> receive, CancellationToken token)
+        {
+            DbDataReader result = _Result ?? throw new InvalidOperationException("The result was already read.");
+            while (await result.ReadAsync(token).ConfigureAwait(false)) receive(Row(result));
+            // An error in a later statement only shows up when the results before it have been passed.
+            while (await result.NextResultAsync(token).ConfigureAwait(false)) { }
+            CloseResult();
         }
 
         /// <summary>The result column a setting names, or null.</summary>
@@ -122,9 +149,21 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         /// <exception cref="InvalidOperationException">Thrown when the key column does not identify rows.</exception>
         internal async Task RequireUniqueKeysAsync(CancellationToken token)
         {
+            if (!IsSubquery)
+            {
+                string column = Key.Name;
+                HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+                await ReadAllAsync(row =>
+                {
+                    string value = SqlValue.Text(row.Value(column));
+                    if (value.Length == 0) throw new InvalidOperationException(NullMessage());
+                    if (!seen.Add(value)) throw new InvalidOperationException(DuplicateMessage(value));
+                }, token).ConfigureAwait(false);
+                return;
+            }
             string key = _Dialect.Quote(Key.Name);
             List<SqlRow> nulls = await ReadAsync(key, "WHERE " + key + " IS NULL", 1, null, token).ConfigureAwait(false);
-            if (nulls.Count > 0) throw new InvalidOperationException("The key column '" + Key.Name + "' is null in at least one row. Every row needs a key.");
+            if (nulls.Count > 0) throw new InvalidOperationException(NullMessage());
             List<SqlRow> repeated = await ReadAsync(key, "GROUP BY " + key + " HAVING COUNT(*) > 1", 1, null, token).ConfigureAwait(false);
             if (repeated.Count > 0) throw new InvalidOperationException(DuplicateMessage(SqlValue.Text(repeated[0].Value(Key.Name))));
         }
@@ -229,6 +268,14 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         /// <inheritdoc />
         public void Dispose()
         {
+            try
+            {
+                // Closing a half-read result would otherwise read the rest of it first.
+                _ResultCommand?.Cancel();
+                CloseResult();
+            }
+            catch (DbException) { }
+            catch (InvalidOperationException) { }
             // Nothing was written, so ending the transaction is only tidiness; a broken connection must not hide the real error.
             try { _Transaction?.Dispose(); }
             catch (DbException) { }
@@ -239,6 +286,49 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         #endregion
 
         #region Private-Methods
+
+        private async Task ExecuteAsync(CancellationToken token)
+        {
+            CloseResult();
+            _ResultCommand = Command();
+            _ResultCommand.CommandText = _Settings.Query;
+            _Result = await _ResultCommand.ExecuteReaderAsync(token).ConfigureAwait(false);
+            // Skip statements that return nothing, and the cursor names that a PostgreSQL CALL returns before a FETCH.
+            while (_Result.FieldCount == 0 || IsCursors(_Result))
+                if (!await _Result.NextResultAsync(token).ConfigureAwait(false)) throw new InvalidOperationException("The query ran but returned no rows to read. It must end in a result, such as a SELECT or a procedure that selects rows.");
+            AddColumns(_Result);
+        }
+
+        private static bool IsCursors(DbDataReader reader)
+        {
+            return Enumerable.Range(0, reader.FieldCount).All(i => String.Equals(reader.GetDataTypeName(i), "refcursor", StringComparison.Ordinal));
+        }
+
+        private void CloseResult()
+        {
+            _Result?.Dispose();
+            _Result = null;
+            _ResultCommand?.Dispose();
+            _ResultCommand = null;
+        }
+
+        private void AddColumns(DbDataReader reader)
+        {
+            for (int i = 0; i < reader.FieldCount; i++)
+                Columns.Add(new SqlColumn { Name = reader.GetName(i), Type = reader.GetFieldType(i) ?? typeof(string), DatabaseType = reader.GetDataTypeName(i) ?? String.Empty });
+        }
+
+        private static SqlRow Row(DbDataReader reader)
+        {
+            SqlRow row = new SqlRow();
+            for (int i = 0; i < reader.FieldCount; i++) row.Add(reader.GetName(i), reader.GetValue(i));
+            return row;
+        }
+
+        private string NullMessage()
+        {
+            return "The key column '" + Key.Name + "' is null or empty in at least one row. Every row needs a key.";
+        }
 
         private SqlColumn Require(string name, string role)
         {
@@ -273,12 +363,7 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
             List<SqlRow> rows = new List<SqlRow>();
             using (DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
             {
-                while (await reader.ReadAsync(token).ConfigureAwait(false))
-                {
-                    SqlRow row = new SqlRow();
-                    for (int i = 0; i < reader.FieldCount; i++) row.Add(reader.GetName(i), reader.GetValue(i));
-                    rows.Add(row);
-                }
+                while (await reader.ReadAsync(token).ConfigureAwait(false)) rows.Add(Row(reader));
             }
             return rows;
         }
