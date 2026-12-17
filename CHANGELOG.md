@@ -9,7 +9,7 @@ between releases, and the project will adopt semantic versioning at its stable 1
 ## [0.3.0] - 2026-12-16
 
 Images are tagged `v0.3.0`; `docker/compose.yaml` and the Helm chart point at them. Upgrading runs migrations 40 and 41
-on first start. See `NEW_CRAWLERS_PLAN.md` for the design.
+on first start. See `archive/NEW_CRAWLERS_PLAN.md` for the design.
 
 ### New crawlers
 
