@@ -1911,7 +1911,7 @@
           "request": {
             "method": "POST",
             "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/crawl-plans",
-            "description": "Ingest the rows of a query as documents. The connection string is write-only. Use a read-only database user. The version column lets later runs read only changed rows.",
+            "description": "Ingest the rows of a query as documents. Give the server as hostname, port, databaseName, schema (PostgreSQL only), username, and password; for Sqlite give filename instead. The password is write-only. Use a read-only database user. The version column lets later runs read only changed rows.",
             "header": [
               {
                 "key": "Content-Type",
@@ -1920,7 +1920,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Support articles\",\n  \"type\": \"Sql\",\n  \"sql\": {\n    \"provider\": \"PostgreSql\",\n    \"connectionString\": \"Host=db.example.com;Database=support;Username=reader;Password=<password>\",\n    \"query\": \"SELECT id, title, body, updated_at FROM articles\",\n    \"keyColumn\": \"id\",\n    \"versionColumn\": \"updated_at\",\n    \"titleColumn\": \"title\",\n    \"mode\": \"Document\",\n    \"template\": \"{{title}}\\n\\n{{body}}\"\n  },\n  \"schedule\": {\n    \"type\": \"Interval\",\n    \"intervalMinutes\": 1440\n  },\n  \"processDeletions\": true\n}"
+              "raw": "{\n  \"name\": \"Support articles\",\n  \"type\": \"Sql\",\n  \"sql\": {\n    \"provider\": \"PostgreSql\",\n    \"hostname\": \"db.example.com\",\n    \"port\": 5432,\n    \"databaseName\": \"support\",\n    \"schema\": \"public\",\n    \"username\": \"reader\",\n    \"password\": \"<password>\",\n    \"encryption\": \"Preferred\",\n    \"query\": \"SELECT id, title, body, updated_at FROM articles\",\n    \"keyColumn\": \"id\",\n    \"versionColumn\": \"updated_at\",\n    \"titleColumn\": \"title\",\n    \"mode\": \"Document\",\n    \"template\": \"{{title}}\\n\\n{{body}}\"\n  },\n  \"schedule\": {\n    \"type\": \"Interval\",\n    \"intervalMinutes\": 1440\n  },\n  \"processDeletions\": true\n}"
             }
           }
         },
@@ -1938,7 +1938,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Staff directory\",\n  \"type\": \"Sql\",\n  \"sql\": {\n    \"provider\": \"SqlServer\",\n    \"connectionString\": \"Server=db.example.com;Database=hr;User ID=reader;Password=<password>\",\n    \"query\": \"SELECT id, name, title, dept_id, dept_name, hired, left_on, bio, updated_at FROM dbo.staff\",\n    \"keyColumn\": \"id\",\n    \"versionColumn\": \"updated_at\",\n    \"mode\": \"Mapping\",\n    \"mapping\": {\n      \"nodeType\": \"Person\",\n      \"nameColumn\": \"name\",\n      \"properties\": [\n        {\n          \"column\": \"title\",\n          \"name\": \"jobTitle\"\n        }\n      ],\n      \"edges\": [\n        {\n          \"edgeType\": \"AFFILIATED_WITH\",\n          \"targetNodeType\": \"Organization\",\n          \"targetKeyColumn\": \"dept_id\",\n          \"targetNameColumn\": \"dept_name\",\n          \"validFromColumn\": \"hired\",\n          \"validToColumn\": \"left_on\"\n        }\n      ],\n      \"textColumns\": [\n        \"bio\"\n      ]\n    }\n  },\n  \"processDeletions\": true\n}"
+              "raw": "{\n  \"name\": \"Staff directory\",\n  \"type\": \"Sql\",\n  \"sql\": {\n    \"provider\": \"SqlServer\",\n    \"hostname\": \"db.example.com\",\n    \"port\": 1433,\n    \"databaseName\": \"hr\",\n    \"username\": \"reader\",\n    \"password\": \"<password>\",\n    \"encryption\": \"Preferred\",\n    \"query\": \"SELECT id, name, title, dept_id, dept_name, hired, left_on, bio, updated_at FROM dbo.staff\",\n    \"keyColumn\": \"id\",\n    \"versionColumn\": \"updated_at\",\n    \"mode\": \"Mapping\",\n    \"mapping\": {\n      \"nodeType\": \"Person\",\n      \"nameColumn\": \"name\",\n      \"properties\": [\n        {\n          \"column\": \"title\",\n          \"name\": \"jobTitle\"\n        }\n      ],\n      \"edges\": [\n        {\n          \"edgeType\": \"AFFILIATED_WITH\",\n          \"targetNodeType\": \"Organization\",\n          \"targetKeyColumn\": \"dept_id\",\n          \"targetNameColumn\": \"dept_name\",\n          \"validFromColumn\": \"hired\",\n          \"validToColumn\": \"left_on\"\n        }\n      ],\n      \"textColumns\": [\n        \"bio\"\n      ]\n    }\n  },\n  \"processDeletions\": true\n}"
             }
           }
         },

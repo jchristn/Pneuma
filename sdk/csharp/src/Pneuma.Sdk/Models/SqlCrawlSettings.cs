@@ -9,8 +9,29 @@ namespace Pneuma.Sdk.Models
         /// <summary>Database kind: PostgreSql, MySql, SqlServer, or Sqlite.</summary>
         public string Provider { get; set; } = "PostgreSql";
 
-        /// <summary>Connection string. Write-only.</summary>
-        public string? ConnectionString { get; set; } = null;
+        /// <summary>Host name or IP address of the database server. Not for Sqlite.</summary>
+        public string? Hostname { get; set; } = null;
+
+        /// <summary>Port, or null for the database's usual one. Not for Sqlite.</summary>
+        public int? Port { get; set; } = null;
+
+        /// <summary>Database name. Not for Sqlite.</summary>
+        public string? DatabaseName { get; set; } = null;
+
+        /// <summary>Schema in which unqualified table names are looked up. PostgreSql only.</summary>
+        public string? Schema { get; set; } = null;
+
+        /// <summary>User name. Not for Sqlite.</summary>
+        public string? Username { get; set; } = null;
+
+        /// <summary>Password. Write-only. Not for Sqlite.</summary>
+        public string? Password { get; set; } = null;
+
+        /// <summary>Connection encryption: Preferred, Required, VerifyCertificate, or Disabled. Not for Sqlite.</summary>
+        public string Encryption { get; set; } = "Preferred";
+
+        /// <summary>SQLite file on the server, as an absolute path or a file: URI. Sqlite only.</summary>
+        public string? Filename { get; set; } = null;
 
         /// <summary>The query.</summary>
         public string Query { get; set; } = string.Empty;

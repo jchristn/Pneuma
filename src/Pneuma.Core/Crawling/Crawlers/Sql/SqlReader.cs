@@ -55,16 +55,16 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         }
 
         /// <summary>Connect and start the read-only transaction.</summary>
-        /// <param name="settings">The plan's settings, with the connection string.</param>
+        /// <param name="settings">The plan's settings, with the password.</param>
         /// <param name="files">Which SQLite files may be read.</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>The reader. Dispose it to close the connection.</returns>
-        /// <exception cref="SqlSettingsException">Thrown when the connection string cannot be used.</exception>
+        /// <exception cref="SqlSettingsException">Thrown when the connection settings cannot be used.</exception>
         /// <exception cref="DbException">Thrown when the database refuses the connection.</exception>
         internal static async Task<SqlReader> OpenAsync(SqlCrawlSettings settings, SqliteFilePolicy files, CancellationToken token)
         {
             SqlDialect dialect = SqlDialect.For(settings.Provider, files);
-            SqlReader reader = new SqlReader(settings, dialect, dialect.Connect(settings.ConnectionString ?? String.Empty));
+            SqlReader reader = new SqlReader(settings, dialect, dialect.Connect(settings));
             try
             {
                 await reader._Connection.OpenAsync(token).ConfigureAwait(false);
@@ -86,7 +86,7 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         /// <returns>A short hexadecimal hash.</returns>
         internal string DatabaseFingerprint()
         {
-            string text = _Settings.Provider + "\n" + _Connection.DataSource + "\n" + _Connection.Database;
+            string text = _Settings.Provider + "\n" + _Connection.DataSource + "\n" + _Connection.Database + "\n" + _Settings.Schema;
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 8).ToLowerInvariant();
         }
 

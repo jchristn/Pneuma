@@ -211,14 +211,21 @@ Runs one query against PostgreSQL, MySQL, SQL Server, or SQLite and ingests its 
 **Use a read-only database user.** Pneuma runs the query in a read-only transaction on PostgreSQL, MySQL, and SQLite, and
 in a transaction it always rolls back on SQL Server. That is a safety net. A user who can only read the tables involved is
 the real protection. Anyone who may create plans can run queries with the credentials they supply, and the server connects
-to whatever host the connection string names.
+to whatever host they name.
 
 **Settings:**
 
-- **Connection.** `provider` is `PostgreSql`, `MySql`, `SqlServer`, or `Sqlite`. `connectionString` is a secret in the
-  provider's usual format (`Host=db;Database=hr;Username=reader;Password=...`). It is stored encrypted, never returned, and
-  never logged.
-- **SQLite files** must be under a folder listed in `Crawling.AllowedLocalRoots` in `pneuma.json`, like local folder
+- **Database.** `provider` is `PostgreSql`, `MySql`, `SqlServer`, or `Sqlite`.
+- **Server.** For every kind but SQLite: `hostname`, `databaseName`, and `username` are required. `port` is optional and
+  defaults to 5432, 3306, or 1433. A named SQL Server instance is `host\INSTANCE`.
+- **Password.** `password` is a secret: stored encrypted, never returned, and never logged.
+- **Schema.** `schema` (PostgreSQL only) is where table names without a schema are looked up. MySQL has no schemas apart
+  from databases. SQL Server uses the user's default schema, so write `schema.table` for anything else.
+- **Encryption.** `encryption` is `Preferred` (default: encrypt when the server can), `Required`, `VerifyCertificate`
+  (also check the server's certificate and host name), or `Disabled`. Use `VerifyCertificate` over an untrusted network;
+  the first two do not prove which server answered.
+- **SQLite.** `filename` is an absolute path or a `file:` URI on the Pneuma server, and is the only connection setting. The
+  file must be under a folder listed in `Crawling.AllowedLocalRoots` in `pneuma.json`, like local folder
   plans. Links that lead out of those folders are refused. With no folder listed, SQLite plans are refused.
 - **Query.** `query` is a single `SELECT`. Pneuma wraps it as a subquery to add its own conditions and ordering, so leave
   out `ORDER BY`, name every column, and on SQL Server do not start with `WITH` (use a view).
@@ -256,7 +263,12 @@ the start of every run, because the ontology may have changed since.
   "processDeletions": true,
   "sql": {
     "provider": "PostgreSql",
-    "connectionString": "Host=db;Database=hr;Username=reader;Password=...",
+    "hostname": "db.example.com",
+    "port": 5432,
+    "databaseName": "hr",
+    "schema": "public",
+    "username": "reader",
+    "password": "...",
     "query": "SELECT e.id, e.name, e.title, e.dept_id, d.name AS dept, e.manager_id, e.hired, e.bio, e.updated_at FROM employees e JOIN departments d ON d.id = e.dept_id",
     "keyColumn": "id",
     "versionColumn": "updated_at",
@@ -439,7 +451,9 @@ python3 scripts/crawler-smoke.py [type ...]
   `SMOKE_SHAREPOINT_AUTHORITY_URL` and `SMOKE_SHAREPOINT_GRAPH_URL`. Microsoft 365 has no free public
   tenant; a Microsoft 365 Business Basic trial works. Create the app registration as described under "SharePoint
   Online", and put a few small files in a test site.
-- **SQL.** Set `SMOKE_SQL_PROVIDER`, `SMOKE_SQL_CONNECTION_STRING`, and `SMOKE_SQL_QUERY`, plus optionally
+- **SQL.** Set `SMOKE_SQL_PROVIDER` and `SMOKE_SQL_QUERY`, then `SMOKE_SQL_HOSTNAME`, `SMOKE_SQL_PORT`,
+  `SMOKE_SQL_DATABASE`, `SMOKE_SQL_SCHEMA`, `SMOKE_SQL_USERNAME`, `SMOKE_SQL_PASSWORD`, and `SMOKE_SQL_ENCRYPTION` as the
+  server needs, or `SMOKE_SQL_FILENAME` for SQLite. Optional:
   `SMOKE_SQL_KEY_COLUMN` (default `id`), `SMOKE_SQL_VERSION_COLUMN`, and `SMOKE_SQL_TEMPLATE`. A local container is enough:
   `docker run -d --name smoke-pg -p 127.0.0.1:38901:5432 -e POSTGRES_PASSWORD=postgres postgres:16`, then create a table
   with a few rows. The Pneuma server, not your shell, opens the connection, so a server in a container needs

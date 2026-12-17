@@ -14,12 +14,40 @@ namespace Pneuma.Core.Crawling
         [CrawlSetting("Database", "The kind of database.", Required = true, Options = new[] { "PostgreSql", "MySql", "SqlServer", "Sqlite" })]
         public string Provider { get; set; } = "PostgreSql";
 
-        /// <summary>Connection string. Secret.</summary>
-        [CrawlSetting("Connection string", "ADO.NET connection string, for example Host=db.example.com;Database=hr;Username=pneuma_reader;Password=... Use a read-only database user. A SQLite file must be under a folder the administrator allows. Stored encrypted and never returned.", Secret = true, Required = true)]
-        public string? ConnectionString { get; set; } = null;
+        /// <summary>Host name or IP address of the database server. Not for Sqlite.</summary>
+        [CrawlSetting("Hostname", "Host name or IP address of the database server, for example db.example.com. For a named SQL Server instance: host\\INSTANCE.", Required = true, DependsOn = "provider", DependsOnValues = new[] { "PostgreSql", "MySql", "SqlServer" })]
+        public string? Hostname { get; set; } = null;
+
+        /// <summary>Port, or null for the database's usual one. Not for Sqlite.</summary>
+        [CrawlSetting("Port", "Leave empty for the usual port: 5432 for PostgreSQL, 3306 for MySQL, 1433 for SQL Server.", Min = 1, Max = 65535, DependsOn = "provider", DependsOnValues = new[] { "PostgreSql", "MySql", "SqlServer" })]
+        public int? Port { get; set; } = null;
+
+        /// <summary>Database name. Not for Sqlite.</summary>
+        [CrawlSetting("Database name", "The database to read.", Required = true, DependsOn = "provider", DependsOnValues = new[] { "PostgreSql", "MySql", "SqlServer" })]
+        public string? DatabaseName { get; set; } = null;
+
+        /// <summary>Schema in which unqualified table names are looked up. PostgreSql only.</summary>
+        [CrawlSetting("Schema", "The schema that holds the tables. Leave empty for the user's default, usually public.", DependsOn = "provider", DependsOnValues = new[] { "PostgreSql" })]
+        public string? Schema { get; set; } = null;
+
+        /// <summary>User name. Not for Sqlite.</summary>
+        [CrawlSetting("Username", "The database user. Use one that can only read the tables the query needs.", Required = true, DependsOn = "provider", DependsOnValues = new[] { "PostgreSql", "MySql", "SqlServer" })]
+        public string? Username { get; set; } = null;
+
+        /// <summary>Password. Secret. Not for Sqlite.</summary>
+        [CrawlSetting("Password", "The user's password. Stored encrypted and never returned.", Secret = true, DependsOn = "provider", DependsOnValues = new[] { "PostgreSql", "MySql", "SqlServer" })]
+        public string? Password { get; set; } = null;
+
+        /// <summary>Connection encryption: Preferred, Required, VerifyCertificate, or Disabled. Not for Sqlite.</summary>
+        [CrawlSetting("Encryption", "Preferred encrypts the connection when the server can. Required fails if it cannot. VerifyCertificate also checks the server's certificate and host name. Disabled does not ask for encryption.", Options = new[] { "Preferred", "Required", "VerifyCertificate", "Disabled" }, DependsOn = "provider", DependsOnValues = new[] { "PostgreSql", "MySql", "SqlServer" })]
+        public string Encryption { get; set; } = "Preferred";
+
+        /// <summary>SQLite file on the server, as an absolute path or a file: URI. Sqlite only.</summary>
+        [CrawlSetting("SQLite file", "Absolute path or file: URI of the database file on the Pneuma server, for example /data/hr.db. It must be under a folder the administrator allows.", Required = true, DependsOn = "provider", DependsOnValues = new[] { "Sqlite" })]
+        public string? Filename { get; set; } = null;
 
         /// <summary>The query.</summary>
-        [CrawlSetting("Query", "A single SELECT statement. Pneuma runs it as a subquery in a read-only transaction and adds its own conditions, so leave out ORDER BY and the final semicolon.", Required = true, Multiline = true)]
+        [CrawlSetting("Query", "A single SELECT statement. Pneuma runs it as a subquery in a read-only transaction and adds its own conditions, so leave out ORDER BY and the final semicolon. On SQL Server, write schema.table for tables outside the user's default schema.", Required = true, Multiline = true)]
         public string Query { get; set; } = string.Empty;
 
         /// <summary>The result column that identifies a row.</summary>

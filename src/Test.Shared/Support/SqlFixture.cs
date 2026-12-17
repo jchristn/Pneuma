@@ -21,9 +21,6 @@ namespace Test.Shared.Support
         /// <summary>The database file.</summary>
         public string File { get; }
 
-        /// <summary>A connection string for the file.</summary>
-        public string ConnectionString => "Data Source=" + File;
-
         #endregion
 
         #region Constructors-and-Factories
@@ -62,7 +59,7 @@ namespace Test.Shared.Support
         /// <returns>The settings.</returns>
         public SqlCrawlSettings Settings(string query, string? version)
         {
-            return new SqlCrawlSettings { Provider = "Sqlite", ConnectionString = ConnectionString, Query = query, KeyColumn = "id", VersionColumn = version, BatchSize = 2 };
+            return new SqlCrawlSettings { Provider = "Sqlite", Filename = File, Query = query, KeyColumn = "id", VersionColumn = version, BatchSize = 2 };
         }
 
         /// <summary>A crawler that may read this folder.</summary>

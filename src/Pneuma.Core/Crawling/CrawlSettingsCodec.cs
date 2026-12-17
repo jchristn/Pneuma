@@ -10,7 +10,7 @@ namespace Pneuma.Core.Crawling
     /// <summary>
     /// Converts a crawl plan's typed settings to and from their stored form, describes them as a form schema, and
     /// validates them, all from the <see cref="CrawlSettingAttribute"/> on each settings property. Supported property
-    /// types are string, bool, int, long, and <c>List&lt;string&gt;</c>. Secrets are never part of the rows; callers
+    /// types are string, bool, int, int?, long, and <c>List&lt;string&gt;</c>. Secrets are never part of the rows; callers
     /// pull them out with <see cref="ExtractSecrets"/> and store them encrypted.
     /// </summary>
     public static class CrawlSettingsCodec
@@ -83,7 +83,8 @@ namespace Pneuma.Core.Crawling
                     Help = attr.Help,
                     Kind = KindOf(prop, attr),
                     Required = attr.Required,
-                    Multiline = attr.Multiline
+                    Multiline = attr.Multiline,
+                    DependsOn = attr.DependsOn
                 };
                 if (attr.Max > attr.Min)
                 {
@@ -91,6 +92,7 @@ namespace Pneuma.Core.Crawling
                     field.Max = attr.Max;
                 }
                 if (attr.Options != null) field.Options = attr.Options.ToList();
+                if (attr.DependsOnValues != null) field.DependsOnValues = attr.DependsOnValues.ToList();
                 if (!attr.Secret) field.Default = FormatDefault(prop.GetValue(defaults));
                 fields.Add(field);
             }
@@ -225,6 +227,7 @@ namespace Pneuma.Core.Crawling
 
         /// <summary>
         /// Validate a settings object against its attributes: required values, numeric ranges, and choice options.
+        /// Settings that do not apply (<see cref="CrawlSettingAttribute.DependsOn"/>) are skipped.
         /// Secrets named in <paramref name="storedSecrets"/> count as present.
         /// </summary>
         /// <param name="settings">The settings object.</param>
@@ -240,6 +243,7 @@ namespace Pneuma.Core.Crawling
                 CrawlSettingAttribute attr = prop.GetCustomAttribute<CrawlSettingAttribute>()!;
                 string name = CamelCase(prop.Name);
                 object? value = prop.GetValue(settings);
+                if (!Applies(settings, attr)) continue;
 
                 if (attr.Required)
                 {
@@ -292,13 +296,20 @@ namespace Pneuma.Core.Crawling
                 .OrderBy(p => p.MetadataToken);
         }
 
+        private static bool Applies(object settings, CrawlSettingAttribute attr)
+        {
+            if (attr.DependsOn == null || attr.DependsOnValues == null) return true;
+            PropertyInfo decider = SettingProperties(settings.GetType()).First(p => CamelCase(p.Name) == attr.DependsOn);
+            return attr.DependsOnValues.Contains(Convert.ToString(decider.GetValue(settings), CultureInfo.InvariantCulture), StringComparer.Ordinal);
+        }
+
         private static string KindOf(PropertyInfo prop, CrawlSettingAttribute attr)
         {
             if (attr.Secret) return "secret";
             if (attr.Options != null) return "choice";
             Type type = prop.PropertyType;
             if (type == typeof(bool)) return "boolean";
-            if (type == typeof(int) || type == typeof(long)) return "integer";
+            if (type == typeof(int) || type == typeof(int?) || type == typeof(long)) return "integer";
             if (type == typeof(List<string>)) return "list";
             return "string";
         }
@@ -351,7 +362,7 @@ namespace Pneuma.Core.Crawling
                 bool b;
                 return Boolean.TryParse(text, out b) ? b : null;
             }
-            if (type == typeof(int))
+            if (type == typeof(int) || type == typeof(int?))
             {
                 int i;
                 return Int32.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out i) ? i : null;

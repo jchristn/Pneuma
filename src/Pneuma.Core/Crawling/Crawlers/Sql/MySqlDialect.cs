@@ -29,17 +29,35 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         #region Private-Methods
 
         /// <inheritdoc />
-        protected override DbConnection Create(string connectionString)
+        protected override DbConnection Create(SqlCrawlSettings settings)
         {
-            MySqlConnectionStringBuilder builder = new MySqlConnectionStringBuilder(connectionString);
-            if (String.IsNullOrWhiteSpace(builder.Server)) throw new SqlSettingsException("The connection string has no Server.");
-            // A hostile server could otherwise ask for files from the machine Pneuma runs on.
-            builder.AllowLoadLocalInfile = false;
-            builder.PersistSecurityInfo = false;
-            builder.AutoEnlist = false;
-            builder.ConvertZeroDateTime = false;
-            builder.AllowZeroDateTime = false;
+            MySqlConnectionStringBuilder builder = new MySqlConnectionStringBuilder
+            {
+                Server = settings.Hostname!.Trim(),
+                Database = settings.DatabaseName!.Trim(),
+                UserID = settings.Username!.Trim(),
+                Password = settings.Password ?? String.Empty,
+                SslMode = SslModeOf(settings.Encryption),
+                // A hostile server could otherwise ask for files from the machine Pneuma runs on.
+                AllowLoadLocalInfile = false,
+                PersistSecurityInfo = false,
+                AutoEnlist = false,
+                ConvertZeroDateTime = false,
+                AllowZeroDateTime = false
+            };
+            if (settings.Port != null) builder.Port = (uint)settings.Port.Value;
             return new MySqlConnection(builder.ConnectionString);
+        }
+
+        private static MySqlSslMode SslModeOf(string encryption)
+        {
+            switch (encryption)
+            {
+                case "Disabled": return MySqlSslMode.Disabled;
+                case "Required": return MySqlSslMode.Required;
+                case "VerifyCertificate": return MySqlSslMode.VerifyFull;
+                default: return MySqlSslMode.Preferred;
+            }
         }
 
         #endregion

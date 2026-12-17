@@ -74,10 +74,11 @@ namespace Pneuma.Core.Crawling.Crawlers
             List<string> problems = new List<string>();
             SqlCrawlSettings? settings = plan?.Sql;
             if (settings == null) return problems;
-            if (!String.IsNullOrWhiteSpace(settings.ConnectionString))
+            // Missing values and an unknown provider are reported by the settings codec.
+            if (CrawlSettingsCodec.Validate(settings).Count == 0)
             {
-                try { SqlDialect.For(settings.Provider, _Files).Connect(settings.ConnectionString!).Dispose(); }
-                catch (ArgumentException e) { problems.Add("sql.connectionString: " + e.Message); }
+                string? problem = SqlDialect.For(settings.Provider, _Files).Problem(settings);
+                if (problem != null) problems.Add("sql." + problem);
             }
             if (IsMapping(settings)) problems.AddRange(SqlMappingChecker.Check(settings.Mapping));
             return problems;
@@ -106,7 +107,7 @@ namespace Pneuma.Core.Crawling.Crawlers
             SqlReader? reader = null;
             try
             {
-                if (!await StepAsync(result, "connection", "Connected to the database.", "Check the host, database name, user, and password.",
+                if (!await StepAsync(result, "connection", "Connected to the database.", "Check the hostname, port, database name, username, password, and encryption.",
                     async () => { reader = await SqlReader.OpenAsync(settings, _Files, token).ConfigureAwait(false); }).ConfigureAwait(false)) return result;
                 if (!await StepAsync(result, "query", "The query ran.", "The query runs as a subquery: use a single SELECT without ORDER BY, and name every column.",
                     () => reader!.DescribeAsync(token)).ConfigureAwait(false)) return result;

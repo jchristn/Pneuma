@@ -21,7 +21,7 @@ RECORDED = []
 
 PLANS = {
     "SharePoint": {"sharePoint": {"tenantId": "contoso.example", "clientId": "app-1", "clientSecret": "s", "sites": ["https://contoso.example/sites/hr"]}},
-    "Sql": {"sql": {"provider": "PostgreSql", "connectionString": "Host=db", "query": "SELECT * FROM staff", "keyColumn": "id", "mode": "Mapping", "mapping": {"nodeType": "Person", "nameColumn": "name", "edges": [{"edgeType": "WORKS_FOR", "targetNodeType": "Organization", "targetKeyColumn": "dept"}]}}},
+    "Sql": {"sql": {"provider": "PostgreSql", "hostname": "db", "databaseName": "hr", "username": "reader", "password": "s", "query": "SELECT * FROM staff", "keyColumn": "id", "mode": "Mapping", "mapping": {"nodeType": "Person", "nameColumn": "name", "edges": [{"edgeType": "WORKS_FOR", "targetNodeType": "Organization", "targetKeyColumn": "dept"}]}}},
     "Confluence": {"confluence": {"baseUrl": "https://site.example", "email": "reader@site.example", "apiToken": "s", "spaces": ["HR"], "includeAttachments": True}},
     "Jira": {"jira": {"baseUrl": "https://site.example", "email": "reader@site.example", "apiToken": "s", "projects": ["HR"]}},
     "ServiceNow": {"serviceNow": {"baseUrl": "https://desk.example", "authentication": "OAuth", "clientId": "app-1", "clientSecret": "s", "tables": ["kb_knowledge"]}},

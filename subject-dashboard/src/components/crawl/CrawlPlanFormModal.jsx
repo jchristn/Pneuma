@@ -6,7 +6,7 @@ import LabelTagEditor, { toLabelTagPayload } from '../LabelTagEditor';
 import ConnectivityResultView from './ConnectivityResultView';
 import SqlMappingEditor from './SqlMappingEditor';
 import { usesMapping, mappingToForm, formToMapping } from './sqlMapping';
-import { settingsProperty, settingsToForm, formToSettings, linesToList } from './crawlUtils';
+import { settingsProperty, settingsToForm, formToSettings, fieldApplies, linesToList } from './crawlUtils';
 
 // One settings field rendered from the type catalog's schema.
 function SchemaField({ field, value, onChange, secretSet, clear, onClear }) {
@@ -212,7 +212,7 @@ function CrawlPlanFormModal({ plan = null, duplicateOf = null, types = [], subje
 
         <div className="form-section-heading field-full">{t('crawl.sectionSource')}</div>
         {types.length === 0 && <div className="field-full empty-message">{t('crawl.noTypes')}</div>}
-        {fields.map((f) => (
+        {fields.filter((f) => fieldApplies(f, values)).map((f) => (
           <div key={f.name} className={f.kind === 'list' || f.multiline ? 'field-full' : ''}>
             <SchemaField field={f} value={values[f.name] ?? ''} secretSet={secretsSet.includes(f.name)}
               clear={clearSecrets.includes(f.name)}

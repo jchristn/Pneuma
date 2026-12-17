@@ -33,6 +33,12 @@ namespace Pneuma.Core.Crawling
         /// <summary>True for a secret (password, token, key): stored encrypted, write-only, redacted in logs.</summary>
         public bool Secret { get; set; } = false;
 
+        /// <summary>The setting (camelCase) that decides whether this one applies, or null when it always applies.</summary>
+        public string? DependsOn { get; set; } = null;
+
+        /// <summary>The values of <see cref="DependsOn"/> with which this setting applies. Otherwise it is hidden, not required, and ignored.</summary>
+        public string[]? DependsOnValues { get; set; } = null;
+
         /// <summary>True for text that spans lines (a certificate, a query), so forms offer a text area.</summary>
         public bool Multiline { get; set; } = false;
 

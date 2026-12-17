@@ -40,14 +40,36 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         #region Private-Methods
 
         /// <inheritdoc />
-        protected override DbConnection Create(string connectionString)
+        protected override bool HasSchema => true;
+
+        /// <inheritdoc />
+        protected override DbConnection Create(SqlCrawlSettings settings)
         {
-            NpgsqlConnectionStringBuilder builder = new NpgsqlConnectionStringBuilder(connectionString);
-            if (String.IsNullOrWhiteSpace(builder.Host)) throw new SqlSettingsException("The connection string has no Host.");
-            if (String.IsNullOrWhiteSpace(builder.ApplicationName)) builder.ApplicationName = "Pneuma";
-            builder.Enlist = false;
-            builder.PersistSecurityInfo = false;
+            NpgsqlConnectionStringBuilder builder = new NpgsqlConnectionStringBuilder
+            {
+                Host = settings.Hostname!.Trim(),
+                Database = settings.DatabaseName!.Trim(),
+                Username = settings.Username!.Trim(),
+                SslMode = SslModeOf(settings.Encryption),
+                ApplicationName = "Pneuma",
+                Enlist = false,
+                PersistSecurityInfo = false
+            };
+            if (settings.Port != null) builder.Port = settings.Port.Value;
+            if (!String.IsNullOrEmpty(settings.Password)) builder.Password = settings.Password;
+            if (!String.IsNullOrWhiteSpace(settings.Schema)) builder.SearchPath = Quote(settings.Schema.Trim());
             return new NpgsqlConnection(builder.ConnectionString);
+        }
+
+        private static SslMode SslModeOf(string encryption)
+        {
+            switch (encryption)
+            {
+                case "Disabled": return SslMode.Disable;
+                case "Required": return SslMode.Require;
+                case "VerifyCertificate": return SslMode.VerifyFull;
+                default: return SslMode.Prefer;
+            }
         }
 
         #endregion

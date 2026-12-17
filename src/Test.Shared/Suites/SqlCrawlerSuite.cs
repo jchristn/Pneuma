@@ -115,7 +115,11 @@ namespace Test.Shared.Suites
 
                         SqlCrawlSettings refused = db.Settings("SELECT 1 AS id", null);
                         refused.Provider = "PostgreSql";
-                        refused.ConnectionString = "Host=127.0.0.1;Port=1;Username=u;Password=hunter2secret;Timeout=2";
+                        refused.Hostname = "127.0.0.1";
+                        refused.Port = 1;
+                        refused.DatabaseName = "d";
+                        refused.Username = "u";
+                        refused.Password = "hunter2secret";
                         ConnectivityResult connection = await ExpectLayerAsync(crawler, refused, "connection", ct).ConfigureAwait(false);
                         CrawlAssert.Expect(!CrawlAssert.Describe(connection).Contains("hunter2", StringComparison.Ordinal), "the password is never shown");
                         await ExpectLayerAsync(crawler, db.Settings("SELEC * FROM articles", null), "query", ct).ConfigureAwait(false);
@@ -140,7 +144,7 @@ namespace Test.Shared.Suites
                         CrawlAssert.Expect(run.Status == CrawlOperationStatusEnum.Failed && run.Error!.Contains("'id'", StringComparison.Ordinal), "missing key column: " + run.Error);
                     }),
 
-                    Case("Connection_Checked", "Malformed connection strings and SQLite files outside the allowed roots are refused, directly, through a relative path, and through a link; the string is never repeated", (SqlFixture db, CrawlTestRig rig, CancellationToken ct) =>
+                    Case("Connection_Checked", "Incomplete or smuggled connection settings are refused by name, and so are SQLite files outside the allowed roots: directly, through a relative path, and through a link", (SqlFixture db, CrawlTestRig rig, CancellationToken ct) =>
                     {
                         SqlCrawler crawler = db.Crawler(rig);
                         string outside = Path.Combine(Path.GetTempPath(), "pneuma-outside-" + Guid.NewGuid().ToString("N") + ".db");
@@ -149,20 +153,35 @@ namespace Test.Shared.Suites
                         File.CreateSymbolicLink(link, outside);
                         try
                         {
-                            CrawlAssert.Expect(Problems(crawler, db.ConnectionString).Length == 0, "a file under the root is accepted");
-                            foreach (string refused in new[] { outside, db.Root + "/../" + Path.GetFileName(outside), link })
-                                CrawlAssert.Expect(Problems(crawler, "Data Source=" + refused).Contains("not under an allowed root", StringComparison.Ordinal), refused + ": " + Problems(crawler, "Data Source=" + refused));
-                            foreach (string refused in new[] { "Data Source=:memory:", "Data Source=file:" + db.File, "Data Source=source.db", "Data Source=" + db.File + ";Mode=Memory", "Cache=Shared" })
-                                CrawlAssert.Expect(Problems(crawler, refused).Length > 0, refused + " is refused");
-                            CrawlAssert.Expect(Problems(new SqlCrawler(rig.H.Db, new List<string>()), db.ConnectionString).Contains("disabled", StringComparison.Ordinal), "no roots, no SQLite");
+                            string uri = "file://" + (db.File.StartsWith('/') ? db.File : "/" + db.File.Replace('\\', '/'));
+                            foreach (string accepted in new[] { db.File, uri })
+                                CrawlAssert.Expect(Problems(crawler, accepted).Length == 0, accepted + " is accepted: " + Problems(crawler, accepted));
+                            foreach (string refused in new[] { outside, "file://" + outside, db.Root + "/../" + Path.GetFileName(outside), link })
+                                CrawlAssert.Expect(Problems(crawler, refused).Contains("not under an allowed root", StringComparison.Ordinal), refused + ": " + Problems(crawler, refused));
+                            foreach (string refused in new[] { ":memory:", uri + "?mode=memory", "file://elsewhere/source.db", "source.db", "Data Source=" + db.File })
+                                CrawlAssert.Expect(Problems(crawler, refused).Contains("sql.filename", StringComparison.Ordinal), refused + " is refused");
+                            CrawlAssert.Expect(Problems(new SqlCrawler(rig.H.Db, new List<string>()), db.File).Contains("disabled", StringComparison.Ordinal), "no roots, no SQLite");
 
-                            SqlCrawlSettings malformed = db.Settings("SELECT 1 AS id", null);
-                            malformed.Provider = "SqlServer";
-                            malformed.ConnectionString = "Server=db;Password=abc;hunter2secret=1";
-                            string problems = String.Join(" ", crawler.CheckSettings(new CrawlPlan { Type = CrawlPlanTypeEnum.Sql, Sql = malformed }));
-                            CrawlAssert.Expect(problems.Contains("not valid", StringComparison.Ordinal) && !problems.Contains("hunter2", StringComparison.Ordinal), "malformed: " + problems);
-                            malformed.ConnectionString = "Server=db;AttachDbFilename=/etc/passwd;Database=x";
-                            CrawlAssert.Expect(String.Join(" ", crawler.CheckSettings(new CrawlPlan { Type = CrawlPlanTypeEnum.Sql, Sql = malformed })).Contains("AttachDbFilename", StringComparison.Ordinal), "attached files are refused");
+                            foreach (string provider in new[] { "PostgreSql", "MySql", "SqlServer" })
+                            {
+                                CrawlAssert.Expect(ServerProblems(crawler, provider, "db.example.com").Length == 0, provider + " accepts a host: " + ServerProblems(crawler, provider, "db.example.com"));
+                                CrawlAssert.Expect(ServerProblems(crawler, provider, "::1").Length == 0, provider + " accepts an IPv6 address");
+                                foreach (string refused in new[] { "db:5432", "db,1433", "a b", "/var/run/postgresql", "postgres://db", "db;Password=hunter2secret" })
+                                {
+                                    string problem = ServerProblems(crawler, provider, refused);
+                                    CrawlAssert.Expect(problem.Contains("sql.hostname", StringComparison.Ordinal) && !problem.Contains("hunter2", StringComparison.Ordinal), provider + " refuses " + refused + ": " + problem);
+                                }
+                                CrawlAssert.Expect((ServerProblems(crawler, provider, "db\\SQLEXPRESS").Length == 0) == (provider == "SqlServer"), provider + " and a named instance");
+                            }
+
+                            string[] missing = CrawlSettingsCodec.Validate(new SqlCrawlSettings { Query = "SELECT 1 AS id", KeyColumn = "id" }).ToArray();
+                            CrawlAssert.Expect(missing.SequenceEqual(new[] { "hostname is required.", "databaseName is required.", "username is required." }), "a server needs these: " + String.Join(" ", missing));
+                            missing = CrawlSettingsCodec.Validate(new SqlCrawlSettings { Provider = "Sqlite", Port = 0, Query = "SELECT 1 AS id", KeyColumn = "id" }).ToArray();
+                            CrawlAssert.Expect(missing.SequenceEqual(new[] { "filename is required." }), "SQLite needs only a file: " + String.Join(" ", missing));
+                            List<CrawlSettingField> fields = CrawlSettingsCodec.Describe(typeof(SqlCrawlSettings));
+                            CrawlAssert.Expect(!fields.Any(x => x.Name.Contains("connection", StringComparison.OrdinalIgnoreCase)), "no connection string is asked for");
+                            CrawlSettingField port = fields.Single(x => x.Name == "port");
+                            CrawlAssert.Expect(port.Kind == "integer" && port.Default == null && port.DependsOn == "provider" && !port.DependsOnValues.Contains("Sqlite"), "port is optional and hidden for SQLite");
                         }
                         finally
                         {
@@ -171,13 +190,20 @@ namespace Test.Shared.Suites
                         return Task.CompletedTask;
                     }),
 
-                    Case("ConnectionString_NeverReturned", "The connection string is stored encrypted and is absent from the stored plan", async (SqlFixture db, CrawlTestRig rig, CancellationToken ct) =>
+                    Case("Password_NeverReturned", "Connection settings are stored as fields; the password is stored encrypted and is absent from the stored plan", async (SqlFixture db, CrawlTestRig rig, CancellationToken ct) =>
                     {
-                        CrawlPlan plan = await db.PlanAsync(rig, db.Settings("SELECT * FROM articles", null), ct).ConfigureAwait(false);
+                        SqlCrawlSettings settings = Server("PostgreSql", "db.example.com");
+                        settings.Port = 6543;
+                        settings.Schema = "hr";
+                        settings.Password = "hunter2;secret='";
+                        CrawlPlan plan = await db.PlanAsync(rig, settings, ct).ConfigureAwait(false);
                         CrawlPlan stored = (await rig.H.Db.CrawlPlans.ReadAsync(plan.TenantId, plan.Id, ct).ConfigureAwait(false))!;
-                        CrawlAssert.Expect(stored.Sql!.ConnectionString == null && stored.SecretsSet.Single() == "connectionString", "only its name is stored in the clear");
+                        SqlCrawlSettings sql = stored.Sql!;
+                        CrawlAssert.Expect(sql.Hostname == "db.example.com" && sql.Port == 6543 && sql.DatabaseName == "hr" && sql.Schema == "hr" && sql.Username == "reader" && sql.Filename == null, "fields round-trip");
+                        CrawlAssert.Expect(sql.Password == null && stored.SecretsSet.Single() == "password", "only the password's name is stored in the clear");
                         Dictionary<string, string> secrets = await rig.H.Db.CrawlPlans.ReadSecretsAsync(plan.TenantId, plan.Id, ct).ConfigureAwait(false);
-                        CrawlAssert.Expect(!secrets["connectionString"].Contains("source.db", StringComparison.Ordinal), "encrypted");
+                        CrawlAssert.Expect(!secrets["password"].Contains("hunter2", StringComparison.Ordinal), "encrypted");
+                        CrawlAssert.Expect((await rig.Plans.ReadWithSecretsAsync(plan.TenantId, plan.Id, ct).ConfigureAwait(false))!.Sql!.Password == "hunter2;secret='", "read back for a run");
                     })
                 });
         }
@@ -216,9 +242,24 @@ namespace Test.Shared.Suites
             return result;
         }
 
-        private static string Problems(SqlCrawler crawler, string connectionString)
+        private static string Problems(SqlCrawler crawler, string filename)
         {
-            return String.Join(" ", crawler.CheckSettings(new CrawlPlan { Type = CrawlPlanTypeEnum.Sql, Sql = new SqlCrawlSettings { Provider = "Sqlite", ConnectionString = connectionString, Query = "SELECT 1 AS id", KeyColumn = "id" } }));
+            return Problems(crawler, new SqlCrawlSettings { Provider = "Sqlite", Filename = filename, Query = "SELECT 1 AS id", KeyColumn = "id" });
+        }
+
+        private static string ServerProblems(SqlCrawler crawler, string provider, string hostname)
+        {
+            return Problems(crawler, Server(provider, hostname));
+        }
+
+        private static string Problems(SqlCrawler crawler, SqlCrawlSettings settings)
+        {
+            return String.Join(" ", crawler.CheckSettings(new CrawlPlan { Type = CrawlPlanTypeEnum.Sql, Sql = settings }));
+        }
+
+        private static SqlCrawlSettings Server(string provider, string hostname)
+        {
+            return new SqlCrawlSettings { Provider = provider, Hostname = hostname, DatabaseName = "hr", Username = "reader", Query = "SELECT 1 AS id", KeyColumn = "id" };
         }
 
         #endregion

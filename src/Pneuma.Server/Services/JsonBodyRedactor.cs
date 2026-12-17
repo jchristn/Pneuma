@@ -23,7 +23,7 @@ namespace Pneuma.Server.Services
 
         #region Private-Members
 
-        private static readonly string[] _Names = new[] { "password", "currentPassword", "newPassword", "secretKey", "secretAccessKey", "bearerToken", "apiKey", "sessionToken", "clientSecret", "secret" };
+        private static readonly string[] _Names = new[] { "password", "currentPassword", "newPassword", "secretKey", "secretAccessKey", "bearerToken", "apiKey", "sessionToken", "clientSecret", "secret", "connectionString" };
 
         private static readonly Regex _SecretProperty = new Regex(
             "(\"(?:" + String.Join("|", AllNames()) + ")\"\\s*:\\s*)\"(?:[^\"\\\\]|\\\\.)*\"",

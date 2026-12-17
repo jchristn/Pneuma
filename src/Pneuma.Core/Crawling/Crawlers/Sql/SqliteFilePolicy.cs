@@ -3,7 +3,6 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
     using System;
     using System.Collections.Generic;
     using System.IO;
-    using Microsoft.Data.Sqlite;
 
     /// <summary>Which SQLite files a SQL crawl plan may read: those under the roots the administrator allows, as for local folder plans.</summary>
     public class SqliteFilePolicy
@@ -28,18 +27,26 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
 
         #region Public-Methods
 
-        /// <summary>Why the connection string's file may not be read, or null when it may.</summary>
-        /// <param name="builder">The parsed connection string.</param>
-        /// <returns>The problem, or null.</returns>
-        /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is null.</exception>
-        public string? Problem(SqliteConnectionStringBuilder builder)
+        /// <summary>The path in a plan's file setting, which may be a path or a file: URI.</summary>
+        /// <param name="filename">The setting.</param>
+        /// <returns>The path; empty when the setting is empty or is a URI with a host or options.</returns>
+        public static string PathOf(string? filename)
         {
-            if (builder == null) throw new ArgumentNullException(nameof(builder));
+            string text = (filename ?? String.Empty).Trim();
+            if (!text.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return text;
+            // SQLite reads options such as mode=memory from a URI's query, so a URI may only name a local file.
+            if (text.Contains('?') || text.Contains('#')) return String.Empty;
+            return Uri.TryCreate(text, UriKind.Absolute, out Uri? uri) && uri.IsFile && uri.Host.Length == 0 ? uri.LocalPath : String.Empty;
+        }
+
+        /// <summary>Why a plan's SQLite file may not be read, or null when it may.</summary>
+        /// <param name="filename">The plan's file setting.</param>
+        /// <returns>The problem, or null.</returns>
+        public string? Problem(string? filename)
+        {
             if (_Roots.AllowedRoots.Count == 0) return "SQLite files are disabled on this server; an administrator allows folders in Crawling.AllowedLocalRoots.";
-            string path = (builder.DataSource ?? String.Empty).Trim();
-            if (path.Length == 0) return "The connection string has no Data Source.";
-            if (builder.Mode == SqliteOpenMode.Memory || path.StartsWith(':') || path.StartsWith("file:", StringComparison.OrdinalIgnoreCase) || path.StartsWith('|')) return "The Data Source must be a file path.";
-            if (!Path.IsPathFullyQualified(path)) return "The Data Source must be an absolute path.";
+            string path = PathOf(filename);
+            if (!Path.IsPathFullyQualified(path)) return "The file must be an absolute path on the server, or a file: URI without options.";
             string full = Path.GetFullPath(path);
             string? folder = Path.GetDirectoryName(full);
             if (folder == null || !_Roots.IsAllowed(folder)) return Outside();

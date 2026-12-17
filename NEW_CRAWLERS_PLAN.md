@@ -68,7 +68,7 @@ resolution, and drive read.
 non-deterministic when the table already says which entity is which.
 
 **Design.** A `Sql` crawl plan type for PostgreSQL, MySQL, SQL Server, and SQLite through the drivers Pneuma already
-carries. Settings: a connection string (write-only), a query, a key column, and a version column (for example
+carries. Settings: the server, database, schema, and user with a write-only password (or a SQLite file), a query, a key column, and a version column (for example
 `updated_at`) for incremental runs. Each plan chooses one of two modes:
 
 - **Document mode.** A row-to-document template turns each row into text that goes through the normal pipeline
@@ -84,7 +84,7 @@ A deleted or vanished row removes what that row contributed, as a deleted file d
 
 **Tests.** SQLite fixtures in-process, plus the shared provider contract where it applies. Positive: first run,
 incremental run on the version column, delete, a mapping producing nodes and edges, mapping plus entity resolution
-meeting an extracted entity. Negative: bad connection string, a query that fails, a key column missing from the result,
+meeting an extracted entity. Negative: bad connection settings, a query that fails, a key column missing from the result,
 a mapping naming a type or edge outside the ontology, and duplicate keys.
 
 **As built (2026-12-16).** Refinements made while implementing:

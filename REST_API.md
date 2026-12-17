@@ -252,7 +252,7 @@ Execute for test, preview, start, stop, and confirming deletions).
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/v1.0/crawl-plan-types` | Supported types, each `{ type, displayName, description, settingsProperty, fields: [{ name, label, help, kind, required, multiline, min, max, options, default }] }`. `kind` is `string`, `integer`, `boolean`, `list`, `choice`, or `secret`. |
+| GET | `/v1.0/crawl-plan-types` | Supported types, each `{ type, displayName, description, settingsProperty, fields: [{ name, label, help, kind, required, multiline, dependsOn, dependsOnValues, min, max, options, default }] }`. A field with `dependsOn` applies only while that field has one of `dependsOnValues`. `kind` is `string`, `integer`, `boolean`, `list`, `choice`, or `secret`. |
 | POST | `/v1.0/subjects/{subjectId}/crawl-plans` | **Create** `CrawlPlanRequest` `{ name, type, web\|sitemap\|s3\|cifs\|nfs\|gitHub\|azureBlob\|googleCloud\|localFolder\|sharePoint\|sql\|confluence\|jira\|serviceNow, filter?, schedule?, enabled?, processAdditions?, processUpdates?, processDeletions?, maxDeletionFraction?, retryFailedObjects?, labels?, tags?, operationRetentionDays? }` → **201** `CrawlPlan`. **400** for invalid settings (every problem listed), an invalid cron expression, an interval outside 5 to 525600 minutes, an unknown time zone, a type with no crawler, a SQL `mapping` that does not fit the subject's approved ontology, or a subject without models or a collection; **404** for an unknown subject. |
 | GET | `/v1.0/subjects/{subjectId}/crawl-plans` | A subject's plans (paginated). |
 | GET | `/v1.0/crawl-plans` | Plans (paginated; `subjectId=` filters). |

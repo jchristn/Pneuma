@@ -56,10 +56,18 @@ export function settingsToForm(fields, settings) {
   return values;
 }
 
-// Form values -> settings object. Empty secrets are omitted so the server keeps the stored value.
+// Whether a field applies to the values chosen so far (a SQLite file setting only with the SQLite provider).
+export function fieldApplies(field, values) {
+  if (!field.dependsOn) return true;
+  return (field.dependsOnValues || []).includes(values?.[field.dependsOn]);
+}
+
+// Form values -> settings object. Empty secrets are omitted so the server keeps the stored value, and so are fields
+// that do not apply.
 export function formToSettings(fields, values) {
   const out = {};
   for (const f of fields || []) {
+    if (!fieldApplies(f, values)) continue;
     const v = values[f.name];
     if (f.kind === 'secret') { if (v) out[f.name] = v; continue; }
     if (f.kind === 'list') { out[f.name] = String(v || '').split('\n').map((s) => s.trim()).filter(Boolean); continue; }

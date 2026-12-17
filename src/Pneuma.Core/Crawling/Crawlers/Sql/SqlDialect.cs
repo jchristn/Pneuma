@@ -3,6 +3,8 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
     using System;
     using System.Data;
     using System.Data.Common;
+    using System.Linq;
+    using System.Net;
     using System.Threading;
     using System.Threading.Tasks;
 
@@ -28,21 +30,35 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
             }
         }
 
-        /// <summary>Create a closed connection for a connection string, with the options Pneuma requires.</summary>
-        /// <param name="connectionString">The connection string.</param>
-        /// <returns>The connection.</returns>
-        /// <exception cref="ArgumentException">Thrown when the string is malformed or asks for something not allowed. The message never repeats it.</exception>
-        internal DbConnection Connect(string connectionString)
+        /// <summary>What is wrong with a plan's connection settings, starting with the setting's name, or null.</summary>
+        /// <param name="settings">The settings.</param>
+        /// <returns>The problem, or null. It never repeats a setting's value.</returns>
+        internal virtual string? Problem(SqlCrawlSettings settings)
         {
-            if (String.IsNullOrWhiteSpace(connectionString)) throw new ArgumentException("A connection string is required.");
+            if (String.IsNullOrWhiteSpace(settings.Hostname)) return "hostname is required.";
+            if (String.IsNullOrWhiteSpace(settings.DatabaseName)) return "databaseName is required.";
+            if (String.IsNullOrWhiteSpace(settings.Username)) return "username is required.";
+            if (!IsHostname(settings.Hostname.Trim())) return "hostname must be only a host name or IP address. Put the port in port, and the database and user in their own settings.";
+            if (!String.IsNullOrWhiteSpace(settings.Schema) && !HasSchema) return "schema applies to PostgreSQL only. Write schema.table in the query instead.";
+            return null;
+        }
+
+        /// <summary>Create a closed connection from a plan's settings, with the options Pneuma requires.</summary>
+        /// <param name="settings">The settings, with the password.</param>
+        /// <returns>The connection.</returns>
+        /// <exception cref="SqlSettingsException">Thrown when the settings are incomplete or ask for something not allowed.</exception>
+        internal DbConnection Connect(SqlCrawlSettings settings)
+        {
+            string? problem = Problem(settings);
+            if (problem != null) throw new SqlSettingsException(problem);
             try
             {
-                return Create(connectionString);
+                return Create(settings);
             }
             catch (Exception e) when ((e is ArgumentException || e is FormatException || e is InvalidCastException || e is OverflowException) && !(e is SqlSettingsException))
             {
-                // The drivers quote the part they could not read, which may be the password.
-                throw new SqlSettingsException("The connection string is not valid for this kind of database.");
+                // The drivers quote the part they could not use, which may be the password.
+                throw new SqlSettingsException("The connection settings are not valid for this kind of database.");
             }
         }
 
@@ -99,10 +115,21 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
 
         #region Private-Methods
 
+        /// <summary>True when a connection can be told which schema to look in.</summary>
+        protected virtual bool HasSchema => false;
+
+        /// <summary>True when a host name is one this database's driver reads as a plain host, not as a list, a path, or options.</summary>
+        /// <param name="hostname">The trimmed host name.</param>
+        /// <returns>True when it may be used.</returns>
+        protected virtual bool IsHostname(string hostname)
+        {
+            return IPAddress.TryParse(hostname, out IPAddress? _) || hostname.All(c => Char.IsLetterOrDigit(c) || c == '.' || c == '-' || c == '_');
+        }
+
         /// <summary>Create the connection; exceptions are translated by <see cref="Connect"/>.</summary>
-        /// <param name="connectionString">The connection string.</param>
+        /// <param name="settings">Settings that passed <see cref="Problem"/>.</param>
         /// <returns>The connection.</returns>
-        protected abstract DbConnection Create(string connectionString);
+        protected abstract DbConnection Create(SqlCrawlSettings settings);
 
         #endregion
     }

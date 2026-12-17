@@ -56,6 +56,30 @@ namespace Test.Shared.Suites
                                 CrawlAssert.Expect(after.Objects.Count == 5, "nothing was deleted by: " + query + " (" + after.Objects.Count + " left)");
                             }
                         }
+                    }),
+                    new TestCaseDescriptor(_Suite, "Connection_SchemaAndPassword", "The schema setting decides where PostgreSQL looks for tables and is refused elsewhere; a wrong password fails the connection step", executeAsync: async ct =>
+                    {
+                        await using (DatabaseDriverBase db = await TestDatabase.CreateAsync(ct).ConfigureAwait(false))
+                        {
+                            CrawlPlan plan = Plan(db, "num", null);
+                            if (plan.Sql!.Provider == "Sqlite") return;
+                            await CreateAsync(db, ct).ConfigureAwait(false);
+                            plan.Sql.Schema = "Other Place";
+                            ConnectivityResult result = await Crawler(db).TestAsync(plan, ct).ConfigureAwait(false);
+                            if (plan.Sql.Provider == "PostgreSql")
+                            {
+                                CrawlAssert.Expect(!result.Success && result.Layers.Last().Name == "query", "the table is not in the schema: " + CrawlAssert.Describe(result));
+                                await db.ExecuteQueryAsync("CREATE SCHEMA \"Other Place\"; CREATE TABLE \"Other Place\".dialect_rows (num INTEGER); INSERT INTO \"Other Place\".dialect_rows VALUES (77);", false, ct).ConfigureAwait(false);
+                                CrawlListing listing = await Crawler(db).ListAsync(plan, new Dictionary<string, string>(), new List<CrawlObject>(), ct).ConfigureAwait(false);
+                                CrawlAssert.Expect(listing.Objects.Single().Key == "77", "rows come from the schema");
+                            }
+                            else CrawlAssert.Expect(!result.Success && result.Layers.Last().Name == "settings" && CrawlAssert.Describe(result).Contains("schema", StringComparison.Ordinal), "schema is refused: " + CrawlAssert.Describe(result));
+
+                            plan = Plan(db, "num", null);
+                            plan.Sql!.Password = "hunter2;wrong='";
+                            result = await Crawler(db).TestAsync(plan, ct).ConfigureAwait(false);
+                            CrawlAssert.Expect(!result.Success && result.Layers.Last().Name == "connection" && !CrawlAssert.Describe(result).Contains("hunter2", StringComparison.Ordinal), "wrong password: " + CrawlAssert.Describe(result));
+                        }
                     })
                 });
         }
@@ -143,22 +167,12 @@ namespace Test.Shared.Suites
 
         private static CrawlPlan Plan(DatabaseDriverBase db, string key, string? version)
         {
-            return new CrawlPlan
-            {
-                Type = CrawlPlanTypeEnum.Sql,
-                Sql = new SqlCrawlSettings { Provider = ProviderOf(db), ConnectionString = TestDatabase.ConnectionStringOf(db), Query = "SELECT * FROM dialect_rows", KeyColumn = key, VersionColumn = version, BatchSize = 2 }
-            };
-        }
-
-        private static string ProviderOf(DatabaseDriverBase db)
-        {
-            switch (TestDatabase.SettingsOf(db).Type)
-            {
-                case DatabaseTypeEnum.Postgresql: return "PostgreSql";
-                case DatabaseTypeEnum.Mysql: return "MySql";
-                case DatabaseTypeEnum.SqlServer: return "SqlServer";
-                default: return "Sqlite";
-            }
+            SqlCrawlSettings settings = TestDatabase.CrawlSettingsOf(db);
+            settings.Query = "SELECT * FROM dialect_rows";
+            settings.KeyColumn = key;
+            settings.VersionColumn = version;
+            settings.BatchSize = 2;
+            return new CrawlPlan { Type = CrawlPlanTypeEnum.Sql, Sql = settings };
         }
 
         private static SqlCrawler Crawler(DatabaseDriverBase db)

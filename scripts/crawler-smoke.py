@@ -41,7 +41,14 @@ def sharepoint():
 def sql():
     return "sql", {
         "provider": env("SMOKE_SQL_PROVIDER"),
-        "connectionString": env("SMOKE_SQL_CONNECTION_STRING"),
+        "hostname": env("SMOKE_SQL_HOSTNAME"),
+        "port": int(env("SMOKE_SQL_PORT")) if env("SMOKE_SQL_PORT") else None,
+        "databaseName": env("SMOKE_SQL_DATABASE"),
+        "schema": env("SMOKE_SQL_SCHEMA"),
+        "username": env("SMOKE_SQL_USERNAME"),
+        "password": env("SMOKE_SQL_PASSWORD"),
+        "encryption": env("SMOKE_SQL_ENCRYPTION", "Preferred"),
+        "filename": env("SMOKE_SQL_FILENAME"),
         "query": env("SMOKE_SQL_QUERY"),
         "keyColumn": env("SMOKE_SQL_KEY_COLUMN", "id"),
         "versionColumn": env("SMOKE_SQL_VERSION_COLUMN"),
@@ -87,7 +94,7 @@ SERVICENOW = ["SMOKE_SERVICENOW_CLIENT_ID", "SMOKE_SERVICENOW_CLIENT_SECRET"] if
 # Plan type -> (settings builder, variables that must be set).
 CRAWLERS = {
     "SharePoint": (sharepoint, ["SMOKE_SHAREPOINT_TENANT_ID", "SMOKE_SHAREPOINT_CLIENT_ID", "SMOKE_SHAREPOINT_CLIENT_SECRET", "SMOKE_SHAREPOINT_SITES"]),
-    "Sql": (sql, ["SMOKE_SQL_PROVIDER", "SMOKE_SQL_CONNECTION_STRING", "SMOKE_SQL_QUERY"]),
+    "Sql": (sql, ["SMOKE_SQL_PROVIDER", "SMOKE_SQL_QUERY"]),
     "Confluence": (confluence, ATLASSIAN + ["SMOKE_CONFLUENCE_SPACES"]),
     "Jira": (jira, ATLASSIAN + ["SMOKE_JIRA_PROJECTS"]),
     "ServiceNow": (servicenow, ["SMOKE_SERVICENOW_URL"] + SERVICENOW),

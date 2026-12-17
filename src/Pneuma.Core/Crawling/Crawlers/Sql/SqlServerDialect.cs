@@ -4,6 +4,7 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
     using System.Data;
     using System.Data.Common;
     using System.Globalization;
+    using System.Linq;
     using System.Threading;
     using System.Threading.Tasks;
     using Microsoft.Data.SqlClient;
@@ -55,14 +56,31 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         #region Private-Methods
 
         /// <inheritdoc />
-        protected override DbConnection Create(string connectionString)
+        protected override bool IsHostname(string hostname)
         {
-            SqlConnectionStringBuilder builder = new SqlConnectionStringBuilder(connectionString);
-            if (String.IsNullOrWhiteSpace(builder.DataSource)) throw new SqlSettingsException("The connection string has no Server.");
-            if (!String.IsNullOrWhiteSpace(builder.AttachDBFilename)) throw new SqlSettingsException("AttachDbFilename is not allowed.");
-            builder.ApplicationIntent = ApplicationIntent.ReadOnly;
-            builder.PersistSecurityInfo = false;
-            builder.Enlist = false;
+            // host\INSTANCE names one of several instances on a machine.
+            int slash = hostname.IndexOf('\\');
+            if (slash < 0) return base.IsHostname(hostname);
+            string instance = hostname.Substring(slash + 1);
+            return slash > 0 && instance.Length > 0 && instance.All(c => Char.IsLetterOrDigit(c) || c == '_' || c == '$') && base.IsHostname(hostname.Substring(0, slash));
+        }
+
+        /// <inheritdoc />
+        protected override DbConnection Create(SqlCrawlSettings settings)
+        {
+            string host = settings.Hostname!.Trim();
+            SqlConnectionStringBuilder builder = new SqlConnectionStringBuilder
+            {
+                DataSource = settings.Port == null ? host : host + "," + settings.Port.Value.ToString(CultureInfo.InvariantCulture),
+                InitialCatalog = settings.DatabaseName!.Trim(),
+                UserID = settings.Username!.Trim(),
+                Password = settings.Password ?? String.Empty,
+                Encrypt = settings.Encryption == "Disabled" ? SqlConnectionEncryptOption.Optional : SqlConnectionEncryptOption.Mandatory,
+                TrustServerCertificate = settings.Encryption != "VerifyCertificate",
+                ApplicationIntent = ApplicationIntent.ReadOnly,
+                PersistSecurityInfo = false,
+                Enlist = false
+            };
             return new SqlConnection(builder.ConnectionString);
         }
 

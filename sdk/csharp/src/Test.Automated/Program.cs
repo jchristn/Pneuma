@@ -321,17 +321,17 @@ namespace Test.Automated
 
                     await Step("Offline: crawl plan sends a SQL graph mapping", async () =>
                     {
-                        handler.ResponseBody = "{\"id\":\"cpl_2\",\"type\":\"Sql\",\"sql\":{\"provider\":\"MySql\",\"connectionString\":null,\"mode\":\"Mapping\",\"mapping\":{\"nodeType\":\"Person\",\"nameColumn\":\"name\",\"properties\":[],\"edges\":[{\"edgeType\":\"WORKS_FOR\",\"targetNodeType\":\"Organization\",\"targetKeyColumn\":\"dept\",\"incoming\":false}],\"textColumns\":[]}},\"secretsSet\":[\"connectionString\"]}";
+                        handler.ResponseBody = "{\"id\":\"cpl_2\",\"type\":\"Sql\",\"sql\":{\"provider\":\"MySql\",\"hostname\":\"db\",\"password\":null,\"mode\":\"Mapping\",\"mapping\":{\"nodeType\":\"Person\",\"nameColumn\":\"name\",\"properties\":[],\"edges\":[{\"edgeType\":\"WORKS_FOR\",\"targetNodeType\":\"Organization\",\"targetKeyColumn\":\"dept\",\"incoming\":false}],\"textColumns\":[]}},\"secretsSet\":[\"connectionString\"]}";
                         SqlGraphMapping mapping = new SqlGraphMapping { NodeType = "Person", NameColumn = "name" };
                         mapping.Edges.Add(new SqlEdgeMapping { EdgeType = "WORKS_FOR", TargetNodeType = "Organization", TargetKeyColumn = "dept" });
                         CrawlPlan plan = await client.CreateCrawlPlanAsync("sub_1", new CrawlPlanRequest
                         {
                             Name = "Staff",
                             Type = CrawlPlanTypeEnum.Sql,
-                            Sql = new SqlCrawlSettings { Provider = "MySql", ConnectionString = "Server=db", Query = "SELECT * FROM staff", KeyColumn = "id", Mode = "Mapping", Mapping = mapping }
+                            Sql = new SqlCrawlSettings { Provider = "MySql", Hostname = "db", DatabaseName = "hr", Username = "reader", Password = "s", Query = "SELECT * FROM staff", KeyColumn = "id", Mode = "Mapping", Mapping = mapping }
                         }).ConfigureAwait(false);
-                        Expect(handler.Last.Body!.Contains("\"type\":\"Sql\"") && handler.Last.Body.Contains("\"targetKeyColumn\":\"dept\""), "body " + handler.Last.Body);
-                        Expect(plan.Sql!.Mapping!.Edges[0].EdgeType == "WORKS_FOR" && plan.Sql.ConnectionString == null, "plan deserialized");
+                        Expect(handler.Last.Body!.Contains("\"hostname\":\"db\"") && handler.Last.Body.Contains("\"type\":\"Sql\"") && handler.Last.Body.Contains("\"targetKeyColumn\":\"dept\""), "body " + handler.Last.Body);
+                        Expect(plan.Sql!.Mapping!.Edges[0].EdgeType == "WORKS_FOR" && plan.Sql.Hostname == "db" && plan.Sql.Password == null, "plan deserialized");
                     }).ConfigureAwait(false);
 
                     await Step("Offline: crawl plan sends Confluence, Jira, and ServiceNow settings", async () =>

@@ -26,6 +26,12 @@ namespace Pneuma.Core.Crawling
         /// <summary>True for text that spans lines, so forms offer a text area.</summary>
         public bool Multiline { get; set; } = false;
 
+        /// <summary>The field (by name) that decides whether this one applies, or null when it always applies.</summary>
+        public string? DependsOn { get; set; } = null;
+
+        /// <summary>The values of <see cref="DependsOn"/> with which this field applies; forms hide it otherwise.</summary>
+        public List<string> DependsOnValues { get; set; } = new List<string>();
+
         /// <summary>Minimum for an integer field, or null.</summary>
         public long? Min { get; set; } = null;
 

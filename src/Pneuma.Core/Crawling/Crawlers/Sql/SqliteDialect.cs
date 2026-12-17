@@ -28,6 +28,13 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         #region Public-Methods
 
         /// <inheritdoc />
+        internal override string? Problem(SqlCrawlSettings settings)
+        {
+            string? problem = _Files.Problem(settings.Filename);
+            return problem == null ? null : "filename: " + problem;
+        }
+
+        /// <inheritdoc />
         internal override async Task<DbTransaction> BeginReadOnlyAsync(DbConnection connection, CancellationToken token)
         {
             using (DbCommand command = connection.CreateCommand())
@@ -55,18 +62,14 @@ namespace Pneuma.Core.Crawling.Crawlers.Sql
         #region Private-Methods
 
         /// <inheritdoc />
-        protected override DbConnection Create(string connectionString)
+        protected override DbConnection Create(SqlCrawlSettings settings)
         {
-            SqliteConnectionStringBuilder given = new SqliteConnectionStringBuilder(connectionString);
-            string? problem = _Files.Problem(given);
-            if (problem != null) throw new SqlSettingsException(problem);
             SqliteConnectionStringBuilder builder = new SqliteConnectionStringBuilder
             {
-                DataSource = given.DataSource.Trim(),
+                DataSource = SqliteFilePolicy.PathOf(settings.Filename),
                 Mode = SqliteOpenMode.ReadOnly,
                 Pooling = false
             };
-            if (!String.IsNullOrEmpty(given.Password)) builder.Password = given.Password;
             return new SqliteConnection(builder.ConnectionString);
         }
 

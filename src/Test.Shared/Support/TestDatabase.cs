@@ -1,11 +1,11 @@
 namespace Test.Shared.Support
 {
     using System;
-    using System.Data.Common;
     using System.IO;
     using System.Runtime.CompilerServices;
     using System.Threading;
     using System.Threading.Tasks;
+    using Pneuma.Core.Crawling;
     using Pneuma.Core.Database;
     using Pneuma.Core.Enums;
     using Pneuma.Core.Ingestion.Enums;
@@ -48,30 +48,22 @@ namespace Test.Shared.Support
             return _Settings.TryGetValue(driver, out DatabaseSettings? settings) ? settings : throw new ArgumentException("Not a test database.", nameof(driver));
         }
 
-        /// <summary>A connection string that a SQL crawl plan can use to read a driver's database.</summary>
+        /// <summary>SQL crawl plan settings that read a driver's database; the query and columns are left to the caller.</summary>
         /// <param name="driver">A driver from <see cref="CreateAsync"/>.</param>
-        /// <returns>The connection string.</returns>
-        public static string ConnectionStringOf(DatabaseDriverBase driver)
+        /// <returns>The settings.</returns>
+        public static SqlCrawlSettings CrawlSettingsOf(DatabaseDriverBase driver)
         {
             DatabaseSettings settings = SettingsOf(driver);
-            DbConnectionStringBuilder builder = new DbConnectionStringBuilder();
-            if (settings.Type == DatabaseTypeEnum.Sqlite)
+            if (settings.Type == DatabaseTypeEnum.Sqlite) return new SqlCrawlSettings { Provider = "Sqlite", Filename = settings.Filename };
+            return new SqlCrawlSettings
             {
-                builder["Data Source"] = settings.Filename;
-                return builder.ConnectionString;
-            }
-            builder["Database"] = settings.DatabaseName;
-            builder["Password"] = settings.Password;
-            builder[settings.Type == DatabaseTypeEnum.Postgresql ? "Username" : "User ID"] = settings.Username;
-            if (settings.Type == DatabaseTypeEnum.SqlServer)
-            {
-                builder["Server"] = settings.Hostname + "," + settings.Port;
-                builder["TrustServerCertificate"] = "true";
-                return builder.ConnectionString;
-            }
-            builder[settings.Type == DatabaseTypeEnum.Postgresql ? "Host" : "Server"] = settings.Hostname;
-            builder["Port"] = settings.Port;
-            return builder.ConnectionString;
+                Provider = settings.Type == DatabaseTypeEnum.Postgresql ? "PostgreSql" : settings.Type == DatabaseTypeEnum.Mysql ? "MySql" : "SqlServer",
+                Hostname = settings.Hostname,
+                Port = settings.Port,
+                DatabaseName = settings.DatabaseName,
+                Username = settings.Username,
+                Password = settings.Password
+            };
         }
 
         private static async Task<DatabaseSettings> BuildSettingsAsync(CancellationToken token)
