@@ -879,6 +879,8 @@ class PneumaClient:
     def create_crawl_plan(self, subject_id: str, plan: Dict[str, Any]) -> Any:
         """POST /v1.0/subjects/{subjectId}/crawl-plans: create a plan that keeps a subject in sync with a source.
 
+        ``plan`` has ``name``, ``type`` (see :meth:`list_crawl_plan_types`), and the settings under the type's name in
+        camelCase, for example ``{"name": "HR", "type": "SharePoint", "sharePoint": {...}}``.
         Secret settings are write-only: stored encrypted and never returned (``secretsSet`` names them).
         """
         return self._request("POST", f"/v1.0/subjects/{subject_id}/crawl-plans", json_body=plan)

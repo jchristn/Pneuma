@@ -1,6 +1,7 @@
 namespace Pneuma.Core.Ingestion.Graph
 {
     using System;
+    using System.Collections.Generic;
     using System.Text.Json.Serialization;
 
     /// <summary>
@@ -40,6 +41,43 @@ namespace Pneuma.Core.Ingestion.Graph
         /// </summary>
         [JsonIgnore]
         public string? ResolvedNodeId { get; set; } = null;
+
+        /// <summary>True for a node a crawler asserted from structured data rather than a model from text.</summary>
+        [JsonIgnore]
+        public bool IsStructured { get; set; } = false;
+
+        /// <summary>What <see cref="ExternalId"/> identifies (for example a table's keys), or null when the node has no key.</summary>
+        [JsonIgnore]
+        public string? KeySpace { get; set; } = null;
+
+        /// <summary>
+        /// The node's key in its source. Two nodes of one type with the same key in the same key space are the same entity;
+        /// with different keys they never are, whatever their names.
+        /// </summary>
+        [JsonIgnore]
+        public string? ExternalId { get; set; } = null;
+
+        /// <summary>False when only the key is known, so <see cref="Name"/> is made up and must not match anything.</summary>
+        [JsonIgnore]
+        public bool IsNameKnown { get; set; } = true;
+
+        /// <summary>True for the node that is the crawled object itself (the row, the page), not one it refers to.</summary>
+        [JsonIgnore]
+        public bool IsPrimary { get; set; } = false;
+
+        /// <summary>Extra graph tags (properties and provenance) of a structured node. Never null.</summary>
+        [JsonIgnore]
+        public Dictionary<string, string> Tags
+        {
+            get { return _Tags; }
+            set { _Tags = value ?? new Dictionary<string, string>(); }
+        }
+
+        #endregion
+
+        #region Private-Members
+
+        private Dictionary<string, string> _Tags = new Dictionary<string, string>();
 
         #endregion
     }

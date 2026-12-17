@@ -38,6 +38,7 @@ namespace Pneuma.Core.Database.SqlServer.Implementations
                 Sanitizer.Num(plan.OperationRetentionDays) + ", " + Sanitizer.Str(plan.LastOperationId) + ", " + Sanitizer.Ts(plan.LastRunUtc) + ", " +
                 Sanitizer.Ts(plan.LastSuccessUtc) + ", " + Sanitizer.Ts(plan.NextRunUtc) + ", " + Sanitizer.Ts(plan.CreatedUtc) + ", " + Sanitizer.Ts(plan.LastUpdateUtc) + ");");
             statements.AddRange(SettingsInsertSql(plan));
+            statements.AddRange(SqlMappingStore.InsertSql(plan, Unicode));
             await QueryTransaction(statements, token).ConfigureAwait(false);
             return plan;
         }
@@ -119,7 +120,9 @@ namespace Pneuma.Core.Database.SqlServer.Implementations
                 ", lastupdateutc = " + Sanitizer.Ts(plan.LastUpdateUtc) +
                 " WHERE tenantid = " + t + " AND id = " + p + ";");
             statements.Add("DELETE FROM crawlplansettings WHERE tenantid = " + t + " AND planid = " + p + ";");
+            statements.AddRange(SqlMappingStore.DeleteSql("tenantid = " + t + " AND planid = " + p));
             statements.AddRange(SettingsInsertSql(plan));
+            statements.AddRange(SqlMappingStore.InsertSql(plan, Unicode));
             await QueryTransaction(statements, token).ConfigureAwait(false);
             return plan;
         }
@@ -226,6 +229,10 @@ namespace Pneuma.Core.Database.SqlServer.Implementations
                 "DELETE FROM crawloperations WHERE tenantid = " + t + " AND planid = " + p + ";",
                 "DELETE FROM crawlobjects WHERE tenantid = " + t + " AND planid = " + p + ";",
                 "DELETE FROM crawlplansecrets WHERE tenantid = " + t + " AND planid = " + p + ";",
+                "DELETE FROM crawlplanstates WHERE tenantid = " + t + " AND planid = " + p + ";",
+                "DELETE FROM crawlsqledges WHERE tenantid = " + t + " AND planid = " + p + ";",
+                "DELETE FROM crawlsqlcolumns WHERE tenantid = " + t + " AND planid = " + p + ";",
+                "DELETE FROM crawlsqlmappings WHERE tenantid = " + t + " AND planid = " + p + ";",
                 "DELETE FROM crawlplansettings WHERE tenantid = " + t + " AND planid = " + p + ";",
                 "DELETE FROM crawlplans WHERE tenantid = " + t + " AND id = " + p + ";"
             };
@@ -242,6 +249,10 @@ namespace Pneuma.Core.Database.SqlServer.Implementations
                 "DELETE FROM crawloperations WHERE tenantid = " + t + " AND planid IN " + plans + ";",
                 "DELETE FROM crawlobjects WHERE tenantid = " + t + " AND planid IN " + plans + ";",
                 "DELETE FROM crawlplansecrets WHERE tenantid = " + t + " AND planid IN " + plans + ";",
+                "DELETE FROM crawlplanstates WHERE tenantid = " + t + " AND planid IN " + plans + ";",
+                "DELETE FROM crawlsqledges WHERE tenantid = " + t + " AND planid IN " + plans + ";",
+                "DELETE FROM crawlsqlcolumns WHERE tenantid = " + t + " AND planid IN " + plans + ";",
+                "DELETE FROM crawlsqlmappings WHERE tenantid = " + t + " AND planid IN " + plans + ";",
                 "DELETE FROM crawlplansettings WHERE tenantid = " + t + " AND planid IN " + plans + ";",
                 "DELETE FROM crawlplans WHERE tenantid = " + t + " AND subjectid = " + Sanitizer.Str(subjectId) + ";"
             };
@@ -256,7 +267,7 @@ namespace Pneuma.Core.Database.SqlServer.Implementations
             {
                 statements.Add(
                     "INSERT INTO crawlplansettings (tenantid, planid, name, ordinal, settingvalue) VALUES (" + t + ", " + p + ", " +
-                    Sanitizer.Str(row.Name) + ", " + Sanitizer.Num(row.Ordinal) + ", " + Sanitizer.Str(row.Value) + ");");
+                    Unicode(row.Name) + ", " + Sanitizer.Num(row.Ordinal) + ", " + Unicode(row.Value) + ");");
             }
             return statements;
         }
@@ -299,6 +310,20 @@ namespace Pneuma.Core.Database.SqlServer.Implementations
                     .OrderBy(n => n, StringComparer.Ordinal)
                     .ToList();
             }
+
+            List<CrawlPlan> sqlPlans = plans.Where(p => p.Type == CrawlPlanTypeEnum.Sql).ToList();
+            if (sqlPlans.Count == 0) return;
+            string mapped = " WHERE tenantid = " + t + " AND planid IN (" + String.Join(", ", sqlPlans.Select(p => Sanitizer.Str(p.Id))) + ");";
+            SqlMappingStore.Apply(sqlPlans,
+                await Query("SELECT * FROM crawlsqlmappings" + mapped, token).ConfigureAwait(false),
+                await Query("SELECT * FROM crawlsqlcolumns" + mapped, token).ConfigureAwait(false),
+                await Query("SELECT * FROM crawlsqledges" + mapped, token).ConfigureAwait(false));
+        }
+
+        private static string Unicode(string? value)
+        {
+            // An N literal, so text outside the database's code page survives.
+            return value == null ? "NULL" : "N" + Sanitizer.Str(value);
         }
 
         private static string Long(long value)

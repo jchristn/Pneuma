@@ -140,6 +140,13 @@ whole subject graph and records what it finds (it does not change the graph). Ea
 in `completeness.ontologyViolations`. Violations are listed with `GET /v1.0/subjects/{id}/ontology-violations`
 (filter by `status`, `jobId`, or `operationId`).
 
+Facts that a crawler asserts from structured data follow the same rules as facts a model extracts. A SQL plan in Mapping
+mode is stricter: it is refused when its mapping names a type, relationship, or direction the approved version does not
+have, when the plan is saved and at the start of each run. The Confluence, Jira, and ServiceNow crawlers assert `HAS_PART`
+and `CREATED_BY` between `Work`, `Collection`, and `Person` nodes; an ontology that does not declare them applies its
+undeclared-type action, as for any document. Only Pneuma's own elements (sources, cells, chunks, community
+summaries, and the relationships between them) are outside the ontology.
+
 ## Taxonomy
 
 A concept has a key (defaults to the preferred label), a preferred label, alternative labels, an optional broader

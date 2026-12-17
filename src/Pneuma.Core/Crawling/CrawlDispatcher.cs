@@ -73,8 +73,14 @@ namespace Pneuma.Core.Crawling
                         await DispatchOneAsync(plan, subject, operation, item, now, records, created, updated, token).ConfigureAwait(false);
                         break;
 
+                    case CrawlActionEnum.Metadata:
+                        await RenameAsync(plan, operation, item, now, records, updated, token).ConfigureAwait(false);
+                        break;
+
                     case CrawlActionEnum.Unchanged:
                         operation.Unchanged++;
+                        // An incremental listing did not mention the object, so there is nothing new to record about it.
+                        if (item.Source == null) break;
                         CrawlObject same = item.Baseline!;
                         same.LastSeenUtc = now;
                         same.LastOperationId = operation.Id;
@@ -179,7 +185,7 @@ namespace Pneuma.Core.Crawling
             List<CrawlObject> updated,
             CancellationToken token)
         {
-            CrawledObject source = item.Source!;
+            CrawledObject source = item.Source ?? new CrawledObject { Key = item.Key };
             try
             {
                 SubjectLink? link = null;
@@ -187,6 +193,17 @@ namespace Pneuma.Core.Crawling
                 {
                     link = await _Db.SubjectLinks.ReadAsync(plan.TenantId, item.Baseline.LinkId, token).ConfigureAwait(false);
                     if (link != null && link.DeletionStatus != LinkDeletionStatusEnum.None) link = null;
+                }
+
+                if (item.Source == null)
+                {
+                    // A retry of an object an incremental listing did not mention: its details are the link's.
+                    if (link == null) throw new InvalidOperationException("The object's link no longer exists.");
+                    source.Uri = link.Url;
+                    source.Title = link.Title;
+                    source.ContentType = link.ContentType;
+                    source.SizeBytes = link.SizeBytes;
+                    source.VersionToken = item.Baseline!.VersionToken;
                 }
 
                 IngestionJob job;
@@ -217,7 +234,7 @@ namespace Pneuma.Core.Crawling
                 if (item.Action == CrawlActionEnum.Add) operation.Added++;
                 else if (item.Action == CrawlActionEnum.Update) operation.Updated++;
                 else operation.Retried++;
-                records.Add(Record(operation, source.Key, item.Action, null, link.Id, job.Id, null));
+                records.Add(Record(operation, source.Key, item.Action, null, link.Id, job.Id, source.FilterPath));
 
                 CrawlObject tracked = item.Baseline ?? new CrawlObject
                 {
@@ -254,6 +271,33 @@ namespace Pneuma.Core.Crawling
                 }
                 _Logging.Warn(_Header + "could not dispatch " + source.Key + " for plan " + plan.Id + ": " + e.Message);
             }
+        }
+
+        private async Task RenameAsync(
+            CrawlPlan plan,
+            CrawlOperation operation,
+            CrawlDeltaItem item,
+            DateTime now,
+            List<CrawlOperationObject> records,
+            List<CrawlObject> updated,
+            CancellationToken token)
+        {
+            CrawlObject tracked = item.Baseline!;
+            CrawledObject source = item.Source!;
+            SubjectLink? link = await _Db.SubjectLinks.ReadAsync(plan.TenantId, tracked.LinkId!, token).ConfigureAwait(false);
+            if (link != null && link.DeletionStatus == LinkDeletionStatusEnum.None)
+            {
+                // Only what names the link changes; answers cite the new title and URL, and nothing is re-ingested.
+                if (!String.IsNullOrEmpty(source.Uri)) link.Url = source.Uri!;
+                if (!String.IsNullOrWhiteSpace(source.Title)) link.Title = source.Title;
+                await _Db.SubjectLinks.UpdateAsync(link, token).ConfigureAwait(false);
+            }
+            operation.Unchanged++;
+            records.Add(Record(operation, item.Key, CrawlActionEnum.Metadata, true, tracked.LinkId, null, item.Detail));
+            tracked.LastSeenUtc = now;
+            tracked.LastOperationId = operation.Id;
+            if (tracked.Status == CrawlObjectStatusEnum.Missing || tracked.Status == CrawlObjectStatusEnum.Excluded) tracked.Status = CrawlObjectStatusEnum.Active;
+            updated.Add(tracked);
         }
 
         private static void ApplySource(SubjectLink link, CrawlPlan plan, CrawledObject source)

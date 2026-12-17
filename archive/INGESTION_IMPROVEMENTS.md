@@ -1847,7 +1847,7 @@ Tick an item when its server, dashboard, SDK, MCP, Postman, documentation, and t
 | ☐ | A5 | Sitemap source |
 | ☐ | P7 | Model-aware token budget (RI-F) |
 | ☐ | A7 | S3 source |
-| ☐ | A13 | SharePoint and OneDrive source |
+| ☑ | A13 | SharePoint and OneDrive source |
 | ☐ | P12 | Type-detection hints |
 | ☐ | P16 | Ingestion observability |
 | ☐ | S2 | SDK parity |
@@ -1858,7 +1858,7 @@ Tick an item when its server, dashboard, SDK, MCP, Postman, documentation, and t
 | ☐ | P15 | Entity merge serialization (RI-S) |
 | ☐ | A12 | Git source |
 | ☐ | P11 | Resume from failed stage |
-| ☐ | A15 | Confluence source |
+| ☑ | A15 | Confluence source |
 | ☐ | A14 | Google Drive source |
 | ☐ | P18 | Unicode sanitizing (RI-C) |
 | ☐ | A6 | RSS and Atom source |
@@ -1876,7 +1876,7 @@ Tick an item when its server, dashboard, SDK, MCP, Postman, documentation, and t
 | ☐ | S3 | Postman parity |
 | ☐ | A10 | NFS source |
 | ☐ | T5 | Source-code awareness |
-| ☐ | A19 | SQL source |
+| ☑ | A19 | SQL source |
 | ☐ | P22 | Export and import |
 | ☐ | A18 | IMAP source |
 | ☐ | A17 | Slack source |

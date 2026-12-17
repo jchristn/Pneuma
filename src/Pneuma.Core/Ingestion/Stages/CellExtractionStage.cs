@@ -48,6 +48,12 @@ namespace Pneuma.Core.Ingestion.Stages
         public async Task ExecuteAsync(StageContext context, CancellationToken token)
         {
             IngestionJob job = context.Job;
+            if (context.Facts != null && !context.UsesModel && context.SourceBytes.Length == 0)
+            {
+                context.Cells = new List<ExtractedCell>();
+                context.Message = "Cell extraction skipped: the source maps to graph facts only and has no text.";
+                return;
+            }
 
             List<ExtractedCell> cells = await _Deps.DocumentAtom.ExtractCellsAsync(job.DocumentType ?? "Text", context.SourceBytes, token).ConfigureAwait(false);
             job.BlobKey = await _Deps.Blobs.WriteAsync(job.Id, context.SourceBytes, token).ConfigureAwait(false);

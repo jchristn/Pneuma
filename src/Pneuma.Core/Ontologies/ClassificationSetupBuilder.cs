@@ -92,6 +92,30 @@ namespace Pneuma.Core.Ontologies
         }
 
         /// <summary>
+        /// Build a setup that only carries the subject's pinned ontology version and its taxonomy matcher, for content no model
+        /// classifies. Its <see cref="ClassificationSetup.Runner"/> is null.
+        /// </summary>
+        /// <param name="db">Database driver.</param>
+        /// <param name="tenantId">Tenant identifier.</param>
+        /// <param name="subject">The subject, or null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The setup.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="db"/> is null.</exception>
+        public static async Task<ClassificationSetup> BuildOntologyAsync(DatabaseDriverBase db, string tenantId, Subject? subject, CancellationToken token = default)
+        {
+            if (db == null) throw new ArgumentNullException(nameof(db));
+            ClassificationSetup setup = new ClassificationSetup { Provenance = "no model, no ontology" };
+            if (subject == null || String.IsNullOrWhiteSpace(subject.OntologyVersionId)) return setup;
+            setup.Version = await db.OntologyVersions.ReadAsync(tenantId, subject.OntologyVersionId!, token).ConfigureAwait(false);
+            if (setup.Version == null) return setup;
+            TenantOntology? ontology = await db.Ontologies.ReadAsync(tenantId, setup.Version.OntologyId, token).ConfigureAwait(false);
+            setup.OntologyName = ontology?.Name;
+            if (setup.Version.Concepts.Count > 0) setup.Matcher = new TaxonomyMatcher(setup.Version.Concepts);
+            setup.Provenance = "no model, ontology " + (setup.OntologyName ?? setup.Version.OntologyId) + " v" + setup.Version.VersionNumber.ToString(CultureInfo.InvariantCulture) + " (" + setup.Version.Id + ")";
+            return setup;
+        }
+
+        /// <summary>
         /// Resolve a completion runner: the first active runner among the preferred ids, else the tenant's first active
         /// completion runner.
         /// </summary>

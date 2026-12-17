@@ -111,12 +111,13 @@ namespace Pneuma.Core.Wizard
             "subject usually lives, specific to its type and audience (for example an official site, a discography, published papers, " +
             "a documentation site, a code repository, a shared drive). For each, say how it would be added: Links for a few pages, " +
             "Sitemap or Web for a whole site, GitHub for a repository, S3, AzureBlob, or GoogleCloud for a storage bucket, Cifs or Nfs " +
-            "for a file share, or Text for notes typed or pasted in. Do not invent specific URLs.";
+            "for a file share, SharePoint for a Microsoft 365 document library, Confluence for wiki spaces, Jira for project issues, " +
+            "ServiceNow for help desk knowledge articles, Sql for records in a relational database, or Text for notes typed or pasted in. Do not invent specific URLs.";
 
         /// <summary>Default sources output format.</summary>
         public const string DefaultSourcesFormat =
             "Respond with ONLY a JSON object of this exact shape and nothing else: {\"suggestions\":[{\"kind\":\"Sitemap\"," +
-            "\"title\":\"...\",\"detail\":\"...\"}]}. kind is one of Links, Text, Web, Sitemap, GitHub, S3, AzureBlob, GoogleCloud, Cifs, Nfs.";
+            "\"title\":\"...\",\"detail\":\"...\"}]}. kind is one of Links, Text, Web, Sitemap, GitHub, S3, AzureBlob, GoogleCloud, Cifs, Nfs, SharePoint, Confluence, Jira, ServiceNow, Sql.";
 
         #endregion
 

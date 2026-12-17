@@ -541,6 +541,37 @@ namespace Pneuma.Core.Integrations.Implementations
         }
 
         /// <inheritdoc />
+        public async Task<List<GraphEdge>> SearchEdgesByTagsAsync(Dictionary<string, string> tags, int maxResults, CancellationToken token = default)
+        {
+            List<GraphEdge> edges = new List<GraphEdge>();
+            try
+            {
+                string graph = await EnsureGraphAsync(token).ConfigureAwait(false);
+                string body = await SendAsync(HttpMethod.Post,
+                    _BaseUrl + "/v1.0/tenants/" + _TenantGuid + "/graphs/" + graph + "/edges/search",
+                    JsonSerializer.Serialize(new { IncludeData = true, IncludeSubordinates = true, Tags = tags ?? new Dictionary<string, string>() }, _RequestJson), token).ConfigureAwait(false);
+
+                using (JsonDocument doc = JsonDocument.Parse(String.IsNullOrWhiteSpace(body) ? "{}" : body))
+                {
+                    JsonElement array = FindEdgeArray(doc.RootElement);
+                    if (array.ValueKind != JsonValueKind.Array) return edges;
+                    foreach (JsonElement item in array.EnumerateArray())
+                    {
+                        if (item.ValueKind != JsonValueKind.Object) continue;
+                        edges.Add(MapEdge(item));
+                        if (edges.Count >= maxResults) break;
+                    }
+                }
+            }
+            catch
+            {
+                return new List<GraphEdge>();
+            }
+
+            return edges;
+        }
+
+        /// <inheritdoc />
         public async Task DeleteByJobAsync(string jobId, CancellationToken token = default)
         {
             if (String.IsNullOrWhiteSpace(jobId)) throw new ArgumentNullException(nameof(jobId));
@@ -578,36 +609,6 @@ namespace Pneuma.Core.Integrations.Implementations
         #endregion
 
         #region Private-Methods
-
-        private async Task<List<GraphEdge>> SearchEdgesByTagsAsync(Dictionary<string, string> tags, int maxResults, CancellationToken token)
-        {
-            List<GraphEdge> edges = new List<GraphEdge>();
-            try
-            {
-                string graph = await EnsureGraphAsync(token).ConfigureAwait(false);
-                string body = await SendAsync(HttpMethod.Post,
-                    _BaseUrl + "/v1.0/tenants/" + _TenantGuid + "/graphs/" + graph + "/edges/search",
-                    JsonSerializer.Serialize(new { IncludeData = true, IncludeSubordinates = true, Tags = tags ?? new Dictionary<string, string>() }, _RequestJson), token).ConfigureAwait(false);
-
-                using (JsonDocument doc = JsonDocument.Parse(String.IsNullOrWhiteSpace(body) ? "{}" : body))
-                {
-                    JsonElement array = FindEdgeArray(doc.RootElement);
-                    if (array.ValueKind != JsonValueKind.Array) return edges;
-                    foreach (JsonElement item in array.EnumerateArray())
-                    {
-                        if (item.ValueKind != JsonValueKind.Object) continue;
-                        edges.Add(MapEdge(item));
-                        if (edges.Count >= maxResults) break;
-                    }
-                }
-            }
-            catch
-            {
-                return new List<GraphEdge>();
-            }
-
-            return edges;
-        }
 
         private async Task DeleteResourceAsync(string resource, string id, CancellationToken token)
         {

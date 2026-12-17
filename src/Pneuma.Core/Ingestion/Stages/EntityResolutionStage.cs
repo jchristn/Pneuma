@@ -103,6 +103,7 @@ namespace Pneuma.Core.Ingestion.Stages
         private async Task<IEntityJudge?> JudgeAsync(StageContext context, EntityResolutionSettings settings, CancellationToken token)
         {
             if (!settings.UseModel || settings.MaxModelCallsPerJob == 0) return null;
+            if (!context.UsesModel) return null;
             if (_Deps.EntityJudge != null) return _Deps.EntityJudge;
             if (context.Classification == null || context.Classification.Runner == null) return null;
 

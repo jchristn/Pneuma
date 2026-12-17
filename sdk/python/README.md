@@ -279,6 +279,18 @@ brevity):
 - **Model runners**: `list_model_runners()`, `create_model_runner(runner)`,
   `get_model_runner(id)`, `update_model_runner(id, runner)`,
   `delete_model_runner(id)`
+- **Crawl plans** (see `docs/CRAWLING.md`): `list_crawl_plan_types()`,
+  `create_crawl_plan(subject_id, plan)`, `list_crawl_plans(subject_id=None)`,
+  `get_crawl_plan(id)`, `update_crawl_plan(id, plan)`,
+  `delete_crawl_plan(id, delete_links=False)`,
+  `test_crawl_plan_draft(plan, from_plan_id=None)`, `test_crawl_plan(id)`,
+  `preview_crawl_plan(id)`, `start_crawl_plan(id)`, `stop_crawl_plan(id)`,
+  `list_crawl_operations(plan_id=None, status=None)`, `get_crawl_operation(id)`,
+  `list_crawl_operation_objects(id)`, `confirm_crawl_deletions(id)`,
+  `delete_crawl_operation(id)`. A plan's settings go under its type's name in
+  camelCase: `{"name": "HR", "type": "SharePoint", "sharePoint": {"tenantId":
+  ..., "clientId": ..., "clientSecret": ..., "sites": [...]}}`. Secrets are
+  write-only; `secretsSet` names the ones stored
 - **Prompts**: `list_prompts()`, `create_prompt(prompt)`, `get_prompt(id)`,
   `update_prompt(id, prompt)`, `delete_prompt(id)`
 - **Subject prompts**: `list_subject_prompts(subject_id)`,
@@ -366,7 +378,7 @@ pytest tests/test_harness.py
 `tests/test_upload.py` tests the upload and download helpers offline against a loopback HTTP
 server (no Pneuma server needed): `python tests/test_upload.py` or `pytest tests/test_upload.py`.
 `tests/test_graph.py` does the same for the graph explorer, graph curation, provenance, audit
-verification, and health probe methods.
+verification, and health probe methods, and `tests/test_crawl.py` for the crawl plan methods.
 
 Environment overrides: `PNEUMA_BASE_URL`, `PNEUMA_ADMIN_EMAIL`, `PNEUMA_ADMIN_PASSWORD`.
 

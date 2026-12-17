@@ -20,9 +20,10 @@ namespace Pneuma.Core.Crawling
             if (filter == null) throw new ArgumentNullException(nameof(filter));
             if (obj == null) throw new ArgumentNullException(nameof(obj));
 
-            if (filter.IncludePatterns.Count > 0 && !filter.IncludePatterns.Any(p => GlobMatch(p, obj.Key)))
+            string path = String.IsNullOrEmpty(obj.FilterPath) ? obj.Key : obj.FilterPath!;
+            if (filter.IncludePatterns.Count > 0 && !filter.IncludePatterns.Any(p => GlobMatch(p, path)))
                 return "Matches no include pattern.";
-            string? excluded = filter.ExcludePatterns.FirstOrDefault(p => GlobMatch(p, obj.Key));
+            string? excluded = filter.ExcludePatterns.FirstOrDefault(p => GlobMatch(p, path));
             if (excluded != null) return "Matches exclude pattern " + excluded + ".";
 
             if (filter.AllowedContentTypes.Count > 0 && !String.IsNullOrEmpty(obj.ContentType))

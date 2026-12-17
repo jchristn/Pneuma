@@ -23,6 +23,21 @@ namespace Pneuma.Sdk.Enums
         /// <summary>Objects in a Google Cloud Storage bucket.</summary>
         GoogleCloud,
         /// <summary>Files in a folder on the Pneuma server, under an administrator-allowed root.</summary>
-        LocalFolder
+        LocalFolder,
+
+        /// <summary>The document libraries of SharePoint Online sites, read through Microsoft Graph.</summary>
+        SharePoint,
+
+        /// <summary>The rows of a query against a PostgreSQL, MySQL, SQL Server, or SQLite database.</summary>
+        Sql,
+
+        /// <summary>The pages of Confluence Cloud spaces.</summary>
+        Confluence,
+
+        /// <summary>The issues of Jira Cloud projects.</summary>
+        Jira,
+
+        /// <summary>The records of ServiceNow tables, knowledge articles by default.</summary>
+        ServiceNow
     }
 }

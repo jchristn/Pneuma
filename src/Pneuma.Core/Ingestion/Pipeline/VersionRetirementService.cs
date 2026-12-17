@@ -82,6 +82,7 @@ namespace Pneuma.Core.Ingestion.Pipeline
                 if (String.Equals(job.Id, current.Id, StringComparison.Ordinal)) continue;
                 if (job.Status == IngestionStatusEnum.Queued || job.Status == IngestionStatusEnum.Processing) continue;
                 await RemoveAsync(job, result, token).ConfigureAwait(false);
+                await ReleaseFactsAsync(job, current, result, token).ConfigureAwait(false);
             }
 
             return result;
@@ -137,6 +138,20 @@ namespace Pneuma.Core.Ingestion.Pipeline
 
             if (removedSomething) result.JobsRetired++;
             if (result.Errors.Count > 0) _Logging.Warn("[VersionRetirementService] partial removal for job " + job.Id + ": " + String.Join("; ", result.Errors));
+        }
+
+        /// <summary>Remove the structured facts (mapped rows, hierarchies) an earlier version stated and the current one does not.</summary>
+        private async Task ReleaseFactsAsync(IngestionJob job, IngestionJob current, RetirementResult result, CancellationToken token)
+        {
+            try
+            {
+                IGraphRepository graph = await _GraphFactory.ForTenantAsync(job.TenantId, token).ConfigureAwait(false);
+                await new StructuredFactReleaser(graph).ReleaseAsync(job.Id, current.Id, token).ConfigureAwait(false);
+            }
+            catch (Exception e) when (!(e is OperationCanceledException))
+            {
+                result.Errors.Add("structured facts of job " + job.Id + ": " + e.Message);
+            }
         }
 
         private async Task<int> DeleteJobNodesAsync(IGraphRepository graph, string jobId, string nodeType, CancellationToken token)

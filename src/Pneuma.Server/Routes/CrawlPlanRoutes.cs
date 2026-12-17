@@ -130,7 +130,7 @@ namespace Pneuma.Server.Routes
             }
             CrawlPlan plan = request.ToPlan(tenantId, subjectId);
             CrawlPlanService.Clean(plan);
-            List<string> errors = _Plans.Validate(plan, null);
+            List<string> errors = await _Plans.ValidateAsync(plan, null, ctx.Token).ConfigureAwait(false);
             if (errors.Count > 0)
             {
                 await RouteHelper.SendErrorAsync(ctx, 400, "BadRequest", String.Join(" ", errors)).ConfigureAwait(false);
@@ -203,7 +203,7 @@ namespace Pneuma.Server.Routes
             CrawlPlan incoming = request.ToPlan(existing.TenantId, existing.SubjectId);
             CrawlPlanService.Clean(incoming);
             List<string> remaining = existing.SecretsSet.Where(s => request.ClearSecrets == null || !request.ClearSecrets.Contains(s, StringComparer.Ordinal)).ToList();
-            List<string> errors = _Plans.Validate(incoming, remaining);
+            List<string> errors = await _Plans.ValidateAsync(incoming, remaining, ctx.Token).ConfigureAwait(false);
             if (errors.Count > 0)
             {
                 await RouteHelper.SendErrorAsync(ctx, 400, "BadRequest", String.Join(" ", errors)).ConfigureAwait(false);

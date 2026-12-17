@@ -1889,6 +1889,114 @@
           }
         },
         {
+          "name": "Create SharePoint crawl plan",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/crawl-plans",
+            "description": "Create a plan over SharePoint Online document libraries, read through Microsoft Graph. The app registration needs Sites.Selected (with read granted on each site) or Sites.Read.All. Set authentication to Certificate and send certificate (PEM or base64 PFX) and certificatePassword instead of clientSecret to sign in with a certificate.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"HR policies\",\n  \"type\": \"SharePoint\",\n  \"sharePoint\": {\n    \"tenantId\": \"contoso.onmicrosoft.com\",\n    \"clientId\": \"00000000-0000-0000-0000-000000000000\",\n    \"authentication\": \"ClientSecret\",\n    \"clientSecret\": \"set-once-never-returned\",\n    \"sites\": [\n      \"https://contoso.sharepoint.com/sites/hr\"\n    ],\n    \"drives\": [\n      \"Documents\"\n    ],\n    \"folderPath\": \"Policies\"\n  },\n  \"processDeletions\": true,\n  \"schedule\": {\n    \"type\": \"Interval\",\n    \"intervalMinutes\": 60\n  }\n}"
+            }
+          }
+        },
+        {
+          "name": "Create SQL crawl plan (documents)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/crawl-plans",
+            "description": "Ingest the rows of a query as documents. The connection string is write-only. Use a read-only database user. The version column lets later runs read only changed rows.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Support articles\",\n  \"type\": \"Sql\",\n  \"sql\": {\n    \"provider\": \"PostgreSql\",\n    \"connectionString\": \"Host=db.example.com;Database=support;Username=reader;Password=<password>\",\n    \"query\": \"SELECT id, title, body, updated_at FROM articles\",\n    \"keyColumn\": \"id\",\n    \"versionColumn\": \"updated_at\",\n    \"titleColumn\": \"title\",\n    \"mode\": \"Document\",\n    \"template\": \"{{title}}\\n\\n{{body}}\"\n  },\n  \"schedule\": {\n    \"type\": \"Interval\",\n    \"intervalMinutes\": 1440\n  },\n  \"processDeletions\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Create SQL crawl plan (graph mapping)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/crawl-plans",
+            "description": "Map the rows of a query to graph nodes and relationships without a model. The subject must use an approved ontology version that has the mapped types; otherwise the request is refused with 400.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Staff directory\",\n  \"type\": \"Sql\",\n  \"sql\": {\n    \"provider\": \"SqlServer\",\n    \"connectionString\": \"Server=db.example.com;Database=hr;User ID=reader;Password=<password>\",\n    \"query\": \"SELECT id, name, title, dept_id, dept_name, hired, left_on, bio, updated_at FROM dbo.staff\",\n    \"keyColumn\": \"id\",\n    \"versionColumn\": \"updated_at\",\n    \"mode\": \"Mapping\",\n    \"mapping\": {\n      \"nodeType\": \"Person\",\n      \"nameColumn\": \"name\",\n      \"properties\": [\n        {\n          \"column\": \"title\",\n          \"name\": \"jobTitle\"\n        }\n      ],\n      \"edges\": [\n        {\n          \"edgeType\": \"AFFILIATED_WITH\",\n          \"targetNodeType\": \"Organization\",\n          \"targetKeyColumn\": \"dept_id\",\n          \"targetNameColumn\": \"dept_name\",\n          \"validFromColumn\": \"hired\",\n          \"validToColumn\": \"left_on\"\n        }\n      ],\n      \"textColumns\": [\n        \"bio\"\n      ]\n    }\n  },\n  \"processDeletions\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Create Confluence crawl plan",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/crawl-plans",
+            "description": "Creates a plan that crawls Confluence Cloud spaces. apiToken is write-only.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"HR wiki\",\n  \"type\": \"Confluence\",\n  \"confluence\": {\n    \"baseUrl\": \"https://example.atlassian.net\",\n    \"email\": \"reader@example.com\",\n    \"apiToken\": \"{{atlassianApiToken}}\",\n    \"spaces\": [\n      \"HR\"\n    ],\n    \"includeAttachments\": false,\n    \"reconcileHours\": 24\n  },\n  \"processDeletions\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Create Jira crawl plan",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/crawl-plans",
+            "description": "Creates a plan that crawls the issues of Jira Cloud projects. apiToken is write-only.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"HR issues\",\n  \"type\": \"Jira\",\n  \"jira\": {\n    \"baseUrl\": \"https://example.atlassian.net\",\n    \"email\": \"reader@example.com\",\n    \"apiToken\": \"{{atlassianApiToken}}\",\n    \"projects\": [\n      \"HR\"\n    ],\n    \"includeComments\": true,\n    \"overlapMinutes\": 5,\n    \"reconcileHours\": 24\n  },\n  \"processDeletions\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "Create ServiceNow crawl plan",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/v1.0/subjects/{{subjectId}}/crawl-plans",
+            "description": "Creates a plan that crawls ServiceNow tables. password and clientSecret are write-only.",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"IT knowledge\",\n  \"type\": \"ServiceNow\",\n  \"serviceNow\": {\n    \"baseUrl\": \"https://example.service-now.com\",\n    \"authentication\": \"Basic\",\n    \"username\": \"reader\",\n    \"password\": \"{{serviceNowPassword}}\",\n    \"tables\": [\n      \"kb_knowledge\"\n    ],\n    \"publishedOnly\": true,\n    \"pageSize\": 500,\n    \"reconcileHours\": 24\n  },\n  \"processDeletions\": true\n}"
+            }
+          }
+        },
+        {
           "name": "List crawl plans",
           "request": {
             "method": "GET",

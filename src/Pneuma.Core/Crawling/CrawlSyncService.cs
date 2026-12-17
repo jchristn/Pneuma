@@ -37,6 +37,7 @@ namespace Pneuma.Core.Crawling
         private readonly LoggingModule _Logging;
         private readonly TelemetryService? _Telemetry;
         private readonly CrawlDispatcher _Dispatcher;
+        private readonly CrawlLister _Lister;
         private readonly string _Header = "[CrawlSyncService] ";
 
         #endregion
@@ -56,6 +57,7 @@ namespace Pneuma.Core.Crawling
             _Logging = logging ?? throw new ArgumentNullException(nameof(logging));
             _Telemetry = telemetry;
             _Dispatcher = new CrawlDispatcher(db, logging);
+            _Lister = new CrawlLister(db);
         }
 
         #endregion
@@ -93,24 +95,20 @@ namespace Pneuma.Core.Crawling
                         throw new InvalidOperationException("The plan's subject has no embedding model, inference model, or collection configured.");
 
                     ICrawler crawler = _Crawlers.Get(plan.Type);
-                    List<CrawledObject> listed = new List<CrawledObject>();
+                    CrawlSourceListing source;
                     using (RadiantSpan? enumerateSpan = _Telemetry?.StartSpan("stage:Enumerate", SpanKindEnum.Internal))
                     {
-                        await foreach (CrawledObject obj in crawler.EnumerateAsync(plan, token).ConfigureAwait(false))
-                        {
-                            token.ThrowIfCancellationRequested();
-                            listed.Add(obj);
-                        }
-                        enumerateSpan?.SetTag("pneuma.crawl.enumerated", listed.Count.ToString());
+                        source = await _Lister.ListAsync(crawler, plan, true, token).ConfigureAwait(false);
+                        enumerateSpan?.SetTag("pneuma.crawl.enumerated", source.Listing.Objects.Count.ToString());
                     }
 
-                    List<CrawlObject> baseline = await _Db.CrawlObjects.EnumerateByPlanAsync(plan.TenantId, plan.Id, token).ConfigureAwait(false);
-                    CrawlDelta delta = CrawlDeltaPlanner.Compute(plan, listed, baseline);
+                    CrawlDelta delta = CrawlDeltaPlanner.Compute(plan, source);
                     operation.Enumerated = delta.Enumerated;
                     operation.BytesEnumerated = delta.BytesEnumerated;
                     operation.EnumeratedUtc = DateTime.UtcNow;
                     await _Db.CrawlOperations.UpdateAsync(operation, token).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
+                    if (source.StateChanges != null) await _Db.CrawlPlanStates.SavePendingAsync(plan.TenantId, plan.Id, operation.Id, source.StateChanges, token).ConfigureAwait(false);
 
                     using (RadiantSpan? dispatchSpan = _Telemetry?.StartSpan("stage:Dispatch", SpanKindEnum.Internal))
                     {
@@ -255,6 +253,7 @@ namespace Pneuma.Core.Crawling
             operation.HeldDeletions = 0;
             operation.Status = operation.Failed > 0 ? CrawlOperationStatusEnum.PartiallySucceeded : CrawlOperationStatusEnum.Succeeded;
             await _Db.CrawlOperations.UpdateAsync(operation, token).ConfigureAwait(false);
+            await SettleStateAsync(operation, token).ConfigureAwait(false);
             PneumaMetrics.RecordCrawlObjects(TypeOf(await _Db.CrawlPlans.ReadAsync(operation.TenantId, operation.PlanId, token).ConfigureAwait(false)), CrawlActionEnum.Delete.ToString(), deleted);
             return deleted;
         }
@@ -289,12 +288,8 @@ namespace Pneuma.Core.Crawling
         {
             if (plan == null) throw new ArgumentNullException(nameof(plan));
             ICrawler crawler = _Crawlers.Get(plan.Type);
-            List<CrawledObject> listed = new List<CrawledObject>();
-            await foreach (CrawledObject obj in crawler.EnumerateAsync(plan, token).ConfigureAwait(false)) listed.Add(obj);
-            List<CrawlObject> baseline = isStored
-                ? await _Db.CrawlObjects.EnumerateByPlanAsync(plan.TenantId, plan.Id, token).ConfigureAwait(false)
-                : new List<CrawlObject>();
-            CrawlDelta delta = CrawlDeltaPlanner.Compute(plan, listed, baseline);
+            CrawlSourceListing source = await _Lister.ListAsync(crawler, plan, isStored, token).ConfigureAwait(false);
+            CrawlDelta delta = CrawlDeltaPlanner.Compute(plan, source);
 
             CrawlPreview preview = new CrawlPreview
             {
@@ -303,7 +298,7 @@ namespace Pneuma.Core.Crawling
                 Add = delta.Count(CrawlActionEnum.Add),
                 Update = delta.Count(CrawlActionEnum.Update),
                 Retry = delta.Count(CrawlActionEnum.Retry),
-                Unchanged = delta.Count(CrawlActionEnum.Unchanged),
+                Unchanged = delta.Count(CrawlActionEnum.Unchanged) + delta.Count(CrawlActionEnum.Metadata),
                 Delete = delta.Count(CrawlActionEnum.Delete),
                 Missing = delta.Count(CrawlActionEnum.Missing),
                 Skip = delta.Count(CrawlActionEnum.Skip),
@@ -317,7 +312,7 @@ namespace Pneuma.Core.Crawling
                 Action = i.Action,
                 ContentType = i.Source?.ContentType ?? i.Baseline?.ContentType,
                 SizeBytes = i.Source?.SizeBytes ?? i.Baseline?.SizeBytes ?? 0,
-                Detail = i.Detail
+                Detail = i.Detail ?? i.Source?.FilterPath
             }).ToList();
             return preview;
         }
@@ -359,6 +354,7 @@ namespace Pneuma.Core.Crawling
             }
             operation.FinishedUtc = now;
             await _Db.CrawlOperations.UpdateAsync(operation, token).ConfigureAwait(false);
+            await SettleStateAsync(operation, token).ConfigureAwait(false);
             PneumaMetrics.RecordCrawlOperation(TypeOf(plan), operation.Status.ToString(), (now - operation.StartedUtc).TotalSeconds);
 
             if (plan == null) return;
@@ -369,6 +365,15 @@ namespace Pneuma.Core.Crawling
             _Logging.Info(_Header + "operation " + operation.Id + " of plan " + plan.Id + " finished " + operation.Status +
                 " (added " + operation.Added + ", updated " + operation.Updated + ", retried " + operation.Retried + ", unchanged " + operation.Unchanged +
                 ", deleted " + operation.Deleted + ", missing " + operation.Missing + ", skipped " + operation.Skipped + ", failed " + operation.Failed + ")");
+        }
+
+        // What the source said "changed since" is only advanced by a run that fully succeeded. A held run keeps its pending
+        // state until its deletions are confirmed; anything else is repeated from the last good run.
+        private async Task SettleStateAsync(CrawlOperation operation, CancellationToken token)
+        {
+            if (operation.Status == CrawlOperationStatusEnum.Held) return;
+            if (operation.Status == CrawlOperationStatusEnum.Succeeded) await _Db.CrawlPlanStates.CommitAsync(operation.TenantId, operation.PlanId, operation.Id, token).ConfigureAwait(false);
+            else await _Db.CrawlPlanStates.DiscardAsync(operation.TenantId, operation.PlanId, operation.Id, token).ConfigureAwait(false);
         }
 
         private static Dictionary<string, CrawlObject> ByKey(List<CrawlObject> objects)

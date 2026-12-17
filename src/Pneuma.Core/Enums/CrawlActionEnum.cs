@@ -21,6 +21,9 @@ namespace Pneuma.Core.Enums
         /// <summary>Unchanged since the last run (counted, not recorded per object).</summary>
         Unchanged,
         /// <summary>Gone from the source and kept because deletions are off (counted, not recorded per object).</summary>
-        Missing
+        Missing,
+
+        /// <summary>The object was renamed or moved but its content did not change; the link's title and URL are updated without re-ingesting.</summary>
+        Metadata
     }
 }

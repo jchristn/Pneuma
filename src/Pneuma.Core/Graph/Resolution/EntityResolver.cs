@@ -97,12 +97,30 @@ namespace Pneuma.Core.Graph.Resolution
                 if (String.IsNullOrWhiteSpace(candidate.NodeType) || String.IsNullOrWhiteSpace(candidate.Name)) continue;
                 if (GraphCurationService.SystemNodeTypes.Contains(candidate.NodeType)) continue;
                 candidate.ResolvedNodeId = null;
+                if (!candidate.IsNameKnown) continue;
                 string canonical = String.IsNullOrWhiteSpace(candidate.CanonicalName) ? candidate.Name : candidate.CanonicalName!;
                 if (suppressions != null && suppressions.IsNodeSuppressed(candidate.NodeType, canonical)) continue;
+
+                // A key a node already has settles it, whatever the names are now.
+                if (ExternalIdentity.IsIdentified(candidate))
+                {
+                    GraphNode? keyed = await ExternalIdentity.FindAsync(_Graph, subjectId, candidate, token).ConfigureAwait(false);
+                    if (keyed != null && !ExternalIdentity.IsPlaceholder(keyed))
+                    {
+                        outcome.Exact++;
+                        continue;
+                    }
+                }
 
                 GraphNode? exact = await _Graph.FindNodeByCanonicalAsync(candidate.NodeType, canonical, subjectId, token).ConfigureAwait(false);
                 if (exact != null && !String.IsNullOrEmpty(exact.Id))
                 {
+                    // Same name, different key: the graph merge keeps them apart.
+                    if (ExternalIdentity.Conflicts(exact, candidate))
+                    {
+                        outcome.New++;
+                        continue;
+                    }
                     outcome.Exact++;
                     continue;
                 }
@@ -118,7 +136,7 @@ namespace Pneuma.Core.Graph.Resolution
 
                 // 1. Alias: an exact tag match on a normalized form.
                 GraphNode? aliased = await FindByAliasAsync(subjectId, candidate.NodeType, normalized, String.Join(" ", canonicalTokens), token).ConfigureAwait(false);
-                if (aliased != null)
+                if (aliased != null && !ExternalIdentity.Conflicts(aliased, candidate))
                 {
                     candidate.ResolvedNodeId = aliased.Id;
                     outcome.Alias++;
@@ -132,7 +150,7 @@ namespace Pneuma.Core.Graph.Resolution
                 // 2. Similarity against the subject's nodes of the same type, minus remembered Distinct pairs.
                 List<EntityCandidateMatch> matches = await RankAsync(tenantId, subjectId, candidate.NodeType, normalized, tokens, canonicalTokens, token).ConfigureAwait(false);
                 int before = matches.Count;
-                matches = matches.Where(m => !IsDistinct(candidate.NodeType, normalized, m.Node.Id)).ToList();
+                matches = matches.Where(m => !IsDistinct(candidate.NodeType, normalized, m.Node.Id) && !ExternalIdentity.Conflicts(m.Node, candidate)).ToList();
                 outcome.DistinctSkipped += before - matches.Count;
                 matches = matches.Where(m => m.Score >= review).ToList();
                 if (matches.Count == 0)
@@ -181,6 +199,7 @@ namespace Pneuma.Core.Graph.Resolution
                 foreach (CandidateNode other in kept)
                 {
                     if (!String.Equals(other.NodeType, candidate.NodeType, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (ExternalIdentity.Conflicts(other, candidate)) continue;
                     if (EntityNameSimilarity.ScoreTokens(tokens, EntityNameNormalizer.Tokens(other.Name)) >= auto)
                     {
                         earlier = other;
@@ -256,7 +275,7 @@ namespace Pneuma.Core.Graph.Resolution
                 { Ontology.TagNodeType, nodeType }
             };
             List<GraphNode> nodes = await _Graph.SearchNodesByTagsAsync(tags, _Settings.MaxComparisonNodes, token).ConfigureAwait(false);
-            nodes = nodes.Where(n => n != null && !String.IsNullOrEmpty(n.Id)).ToList();
+            nodes = nodes.Where(n => n != null && !String.IsNullOrEmpty(n.Id) && !ExternalIdentity.IsPlaceholder(n)).ToList();
             _NodesByType[nodeType] = nodes;
             return nodes;
         }

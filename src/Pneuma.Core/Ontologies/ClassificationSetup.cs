@@ -16,7 +16,7 @@ namespace Pneuma.Core.Ontologies
     {
         #region Public-Members
 
-        /// <summary>The completion model runner.</summary>
+        /// <summary>The completion model runner; null when the setup only carries the ontology (<see cref="ClassificationSetupBuilder.BuildOntologyAsync"/>).</summary>
         public ModelRunner Runner { get; set; } = null!;
 
         /// <summary>The runner's decrypted API key, if any.</summary>

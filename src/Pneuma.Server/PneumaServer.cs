@@ -5,6 +5,7 @@ namespace Pneuma.Server
     using System.Threading.Tasks;
     using Pneuma.Core.Crawling;
     using Pneuma.Core.Crawling.Crawlers;
+    using Pneuma.Core.Crawling.Crawlers.Rest;
     using Pneuma.Core.Database;
     using Pneuma.Core.Graph;
     using Pneuma.Core.Graph.Curation;
@@ -157,6 +158,12 @@ namespace Pneuma.Server
             _Crawlers.Register(new GitHubRepositoryCrawler(_CrawlHttp.Policy));
             _Crawlers.Register(new AzureBlobCrawler(maxDownload));
             _Crawlers.Register(new GoogleCloudCrawler(maxDownload));
+            CrawlRestClient crawlRest = new CrawlRestClient(_CrawlHttp);
+            _Crawlers.Register(new SharePointCrawler(crawlRest));
+            _Crawlers.Register(new ConfluenceCrawler(crawlRest));
+            _Crawlers.Register(new JiraCrawler(crawlRest));
+            _Crawlers.Register(new ServiceNowCrawler(crawlRest));
+            _Crawlers.Register(new SqlCrawler(_Database, _Settings.Crawling.AllowedLocalRoots));
             // Local folders read the server's own disk, so the type exists only when an administrator allows roots.
             if (_Settings.Crawling.AllowedLocalRoots.Count > 0) _Crawlers.Register(new LocalFolderCrawler(_Settings.Crawling.AllowedLocalRoots, maxDownload));
             _CrawlPlans = new CrawlPlanService(_Database, _Authentication.Cipher, _Crawlers);

@@ -29,7 +29,7 @@ export async function fetchAllOperationObjects(apiClient, operationId, cap = 500
 export const OPERATION_CARD_ROWS = [
   { key: 'scan', cards: [
     { count: 'enumerated', filter: null },
-    { count: 'unchanged', filter: { action: ['Unchanged'] } },
+    { count: 'unchanged', filter: { action: ['Unchanged', 'Metadata'] } },
     { count: 'skipped', filter: { action: ['Skip'] } },
     { count: 'missing', filter: { action: ['Missing'] } }
   ] },
@@ -45,7 +45,7 @@ export const OPERATION_CARD_ROWS = [
 export const PREVIEW_CARD_ROWS = [
   { key: 'scan', cards: [
     { count: 'enumerated', filter: null },
-    { count: 'unchanged', filter: { action: ['Unchanged'] } },
+    { count: 'unchanged', filter: { action: ['Unchanged', 'Metadata'] } },
     { count: 'skip', filter: { action: ['Skip'] } },
     { count: 'missing', filter: { action: ['Missing'] } }
   ] },
@@ -69,7 +69,7 @@ export function sameFilter(facets, filter) {
 }
 
 export function actionTone(action) {
-  if (action === 'Add' || action === 'Update' || action === 'Retry') return 'info';
+  if (action === 'Add' || action === 'Update' || action === 'Retry' || action === 'Metadata') return 'info';
   if (action === 'Delete' || action === 'Fail') return 'danger';
   if (action === 'Missing') return 'warning';
   return 'neutral';

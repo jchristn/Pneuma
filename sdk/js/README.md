@@ -296,6 +296,24 @@ order, search }` options object as its last argument.
 - `listSubjectLinks(subjectId, options?)`
 - `listLinks(options?)`, `getLink(id)`, `deleteLink(id)`
 
+### Crawl plans
+- `listCrawlPlanTypes()` — the source types this server supports, each with its settings schema
+- `createCrawlPlan(subjectId, plan)`, `listCrawlPlans({ subjectId? })`, `getCrawlPlan(id)`, `updateCrawlPlan(id, plan)`, `deleteCrawlPlan(id, deleteLinks?)`
+- `testCrawlPlanDraft(plan, fromPlanId?)`, `testCrawlPlan(id)`, `previewCrawlPlan(id)`, `startCrawlPlan(id)`, `stopCrawlPlan(id)`
+- `listCrawlOperations({ planId?, status? })`, `getCrawlOperation(id)`, `listCrawlOperationObjects(id, options?)`, `confirmCrawlDeletions(id)`, `deleteCrawlOperation(id)`
+
+Settings go under the type's name in camelCase. Secrets are write-only: `secretsSet` names the ones stored.
+
+```js
+const plan = await client.createCrawlPlan(subject.id, {
+    name: 'HR policies',
+    type: 'SharePoint',
+    sharePoint: { tenantId, clientId, clientSecret, sites: ['https://contoso.sharepoint.com/sites/hr'] }
+});
+const test = await client.testCrawlPlan(plan.id);
+if (test.success) await client.startCrawlPlan(plan.id);
+```
+
 ### Jobs
 - `listJobs(status?, options?)`, `getJob(id)`, `restartJob(id)`
 
@@ -387,7 +405,8 @@ Defaults: `http://127.0.0.1:8080`, `admin@pneuma`, `password`.
 
 `npm test` first runs `test/upload.test.mjs`, which tests the upload and download helpers offline against a loopback
 HTTP server (`npm run test:upload` runs it alone), then `test/graph.test.mjs`, which does the same for the graph
-explorer, graph curation, provenance, audit verification, and health probe methods (`npm run test:graph`).
+explorer, graph curation, provenance, audit verification, and health probe methods (`npm run test:graph`), and `test/crawl.test.mjs`
+for the crawl plan methods (`npm run test:crawl`).
 
 ## License
 

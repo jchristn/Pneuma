@@ -27,8 +27,8 @@ namespace Pneuma.Server.Settings
 
         /// <summary>
         /// Embedding dimensionality of the default collection created per tenant. Fixed at creation and must
-        /// match the embedding model used to ingest into it. RecallDB's own default is 384.
+        /// match the embedding model used to ingest into it. 768 is the size of the default model, nomic-embed-text.
         /// </summary>
-        public int DefaultCollectionDimensionality { get; set; } = 384;
+        public int DefaultCollectionDimensionality { get; set; } = 768;
     }
 }

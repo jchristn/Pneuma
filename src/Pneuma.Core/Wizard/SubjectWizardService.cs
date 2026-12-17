@@ -39,7 +39,7 @@ namespace Pneuma.Core.Wizard
 
         #region Private-Members
 
-        private static readonly string[] _SourceKinds = new[] { "Links", "Text", "Web", "Sitemap", "GitHub", "S3", "AzureBlob", "GoogleCloud", "Cifs", "Nfs" };
+        private static readonly string[] _SourceKinds = new[] { "Links", "Text", "Web", "Sitemap", "GitHub", "S3", "AzureBlob", "GoogleCloud", "Cifs", "Nfs", "SharePoint", "Confluence", "Jira", "ServiceNow", "Sql" };
         private static readonly string[] _PromptKeys = new[] { "systemPrompt", "classifyPrompt", "rewritePrompt", "rerankingPrompt" };
         private readonly DatabaseDriverBase _Db;
         private readonly Aes256Cipher _Cipher;

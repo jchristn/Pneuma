@@ -8,7 +8,8 @@
     ".": "./src/index.js"
   },
   "scripts": {
-    "test": "node test/upload.test.mjs && node test/graph.test.mjs && node test/harness.mjs",
+    "test": "node test/upload.test.mjs && node test/graph.test.mjs && node test/crawl.test.mjs && node test/harness.mjs",
+    "test:crawl": "node test/crawl.test.mjs",
     "test:graph": "node test/graph.test.mjs",
     "test:upload": "node test/upload.test.mjs"
   },

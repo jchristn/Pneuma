@@ -39,6 +39,15 @@ namespace Pneuma.Core.Crawling
         List<string> CheckSettings(CrawlPlan plan, ICollection<string>? storedSecrets) => CheckSettings(plan);
 
         /// <summary>
+        /// Problems that can only be found by looking something up (for example a graph mapping that no longer matches the
+        /// subject's ontology). Checked when a plan is saved and again at the start of every run. The default finds none.
+        /// </summary>
+        /// <param name="plan">The plan.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The problems; empty when the plan can run.</returns>
+        Task<List<string>> CheckRunAsync(CrawlPlan plan, CancellationToken token) => Task.FromResult(new List<string>());
+
+        /// <summary>
         /// Test the plan's connection step by step (DNS, TCP, authentication, root access), stopping at the first
         /// failure. Never throws for a connection problem; the failure is a step in the result.
         /// </summary>

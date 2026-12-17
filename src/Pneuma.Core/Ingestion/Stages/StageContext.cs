@@ -44,6 +44,18 @@ namespace Pneuma.Core.Ingestion.Stages
         /// <summary>The candidate subgraph proposed by classification (and canonicalized in place).</summary>
         public CandidateSubgraph Subgraph { get; set; } = new CandidateSubgraph();
 
+        /// <summary>
+        /// Nodes and relationships the source states outright (a mapped row, a page's parent and author), added to the graph
+        /// beside what the model finds; null when there are none.
+        /// </summary>
+        public CandidateSubgraph? Facts { get; set; } = null;
+
+        /// <summary>
+        /// False when <see cref="Facts"/> is the whole graph contribution: no model classifies or summarizes the content, which
+        /// may be empty and is otherwise only chunked and embedded. Default true.
+        /// </summary>
+        public bool UsesModel { get; set; } = true;
+
         /// <summary>The graph-merge result (created node ids, ref→id map, source node id, per-cell node ids).</summary>
         public MergeResult Merge { get; set; } = new MergeResult();
 

@@ -51,6 +51,11 @@ namespace Pneuma.Core.Ingestion.Stages
         public async Task ExecuteAsync(StageContext context, CancellationToken token)
         {
             IngestionJob job = context.Job;
+            if (!context.UsesModel)
+            {
+                context.Message = "Summarization skipped: the source is mapped without a model.";
+                return;
+            }
             List<ExtractedCell> cells = context.Cells;
             List<string> cellNodeIds = context.Merge.CellNodeIds;
 

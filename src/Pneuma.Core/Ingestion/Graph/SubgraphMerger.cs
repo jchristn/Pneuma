@@ -123,6 +123,7 @@ namespace Pneuma.Core.Ingestion.Graph
             if (subgraph == null) throw new ArgumentNullException(nameof(subgraph));
 
             NodeMergeResult result = new NodeMergeResult();
+            StructuredNodeMerger structured = new StructuredNodeMerger(_Graph, this, tenantId, subjectId, jobId);
 
             foreach (CandidateNode candidate in subgraph.Nodes)
             {
@@ -135,6 +136,15 @@ namespace Pneuma.Core.Ingestion.Graph
                 if (Suppressions != null && Suppressions.IsNodeSuppressed(candidate.NodeType, canonical))
                 {
                     result.SuppressedCount++;
+                    continue;
+                }
+
+                // Nodes from structured data are matched by key and carry properties.
+                if (candidate.IsStructured)
+                {
+                    string structuredId = await structured.MergeAsync(candidate, canonical, sourceNodeId, token).ConfigureAwait(false);
+                    if (!String.IsNullOrEmpty(candidate.Ref)) result.RefToId[candidate.Ref] = structuredId;
+                    if (!result.NodeIds.Contains(structuredId)) result.NodeIds.Add(structuredId);
                     continue;
                 }
 
@@ -188,6 +198,8 @@ namespace Pneuma.Core.Ingestion.Graph
                     nodeId = existing.Id;
                 }
 
+                // A crawled object's node is deleted with the object unless something else supports it, so this document says so.
+                if (existing != null && existing.Tags != null && existing.Tags.ContainsKey(Ontology.TagStructured)) await structured.SupportAsync(nodeId, sourceNodeId, token).ConfigureAwait(false);
                 if (existing != null) await AddAliasesAsync(existing, tenantId, new string?[] { candidate.Name, canonical }, token).ConfigureAwait(false);
 
                 if (!String.IsNullOrEmpty(candidate.Ref) && !result.RefToId.ContainsKey(candidate.Ref))
@@ -226,6 +238,7 @@ namespace Pneuma.Core.Ingestion.Graph
             if (refToId == null) throw new ArgumentNullException(nameof(refToId));
 
             EdgeConsolidationResult result = new EdgeConsolidationResult();
+            StructuredEdgeMerger structured = new StructuredEdgeMerger(_Graph, this, jobId);
             Dictionary<string, string> typeByRef = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (CandidateNode node in subgraph.Nodes)
             {
@@ -249,6 +262,13 @@ namespace Pneuma.Core.Ingestion.Graph
                 if (Suppressions != null && Suppressions.IsEdgeSuppressed(fromId, toId, candidate.EdgeType))
                 {
                     result.SuppressedCount++;
+                    continue;
+                }
+
+                // A relationship from structured data is tied to the row or object that states it: its own edge, updated in place.
+                if (!String.IsNullOrEmpty(candidate.AssertionKey))
+                {
+                    await structured.AssertAsync(candidate, fromId, toId, sourceNodeId, oneAtATime, result, token).ConfigureAwait(false);
                     continue;
                 }
 
@@ -371,6 +391,7 @@ namespace Pneuma.Core.Ingestion.Graph
                 if (String.Equals(edge.FromNodeId, fromId, StringComparison.Ordinal)
                     && String.Equals(edge.ToNodeId, toId, StringComparison.Ordinal)
                     && String.Equals(edge.EdgeType, edgeType, StringComparison.Ordinal)
+                    && !edge.Tags.ContainsKey(Ontology.TagAssertionKey)
                     && TemporalPeriod.FromTags(edge.Tags).Overlaps(period))
                 {
                     return edge;
@@ -386,7 +407,7 @@ namespace Pneuma.Core.Ingestion.Graph
         /// the earliest of those starts. Curated edges are never changed.
         /// </summary>
         /// <returns>The number of edges closed.</returns>
-        private async Task<int> SupersedeAsync(GraphEdge edge, CancellationToken token)
+        internal async Task<int> SupersedeAsync(GraphEdge edge, CancellationToken token)
         {
             string? validFrom = TagValue(edge, Ontology.TagValidFrom);
             DateTime? start = TemporalPeriod.StartOf(validFrom);
@@ -472,7 +493,7 @@ namespace Pneuma.Core.Ingestion.Graph
             return null;
         }
 
-        private static bool IsCurated(GraphEdge edge)
+        internal static bool IsCurated(GraphEdge edge)
         {
             return edge.Tags != null && edge.Tags.TryGetValue(Ontology.TagCurated, out string? value) && String.Equals(value, Ontology.CuratedTrue, StringComparison.OrdinalIgnoreCase);
         }
@@ -489,7 +510,7 @@ namespace Pneuma.Core.Ingestion.Graph
             return fallback;
         }
 
-        private async Task<GraphNode?> FindByAliasAsync(string nodeType, string subjectId, string normalizedCanonical, string normalizedName, CancellationToken token)
+        internal async Task<GraphNode?> FindByAliasAsync(string nodeType, string subjectId, string normalizedCanonical, string normalizedName, CancellationToken token)
         {
             List<string> forms = new List<string> { normalizedCanonical };
             if (!String.IsNullOrEmpty(normalizedName) && !String.Equals(normalizedName, normalizedCanonical, StringComparison.Ordinal)) forms.Add(normalizedName);
@@ -534,13 +555,13 @@ namespace Pneuma.Core.Ingestion.Graph
             }
         }
 
-        private static string? TagOf(GraphNode node, string key)
+        internal static string? TagOf(GraphNode node, string key)
         {
             if (node.Tags != null && node.Tags.TryGetValue(key, out string? value) && !String.IsNullOrEmpty(value)) return value;
             return null;
         }
 
-        private static GraphNode BuildNode(CandidateNode candidate, string canonical, string tenantId, string subjectId, string jobId, string? sourceNodeId)
+        internal static GraphNode BuildNode(CandidateNode candidate, string canonical, string tenantId, string subjectId, string jobId, string? sourceNodeId)
         {
             GraphNode node = new GraphNode
             {
@@ -564,7 +585,7 @@ namespace Pneuma.Core.Ingestion.Graph
             return node;
         }
 
-        private async Task CreateProvenanceEdgeAsync(string nodeId, string sourceNodeId, string jobId, CancellationToken token)
+        internal async Task CreateProvenanceEdgeAsync(string nodeId, string sourceNodeId, string jobId, CancellationToken token)
         {
             GraphEdge provenance = new GraphEdge
             {

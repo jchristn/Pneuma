@@ -15,6 +15,7 @@ namespace Test.Shared.Suites
     using Pneuma.Core.Ingestion.Models;
     using Pneuma.Core.Integrations.Implementations;
     using Pneuma.Core.Models;
+    using Pneuma.Server.Services;
     using Test.Shared.Support;
     using Touchstone.Core;
 
@@ -323,10 +324,24 @@ namespace Test.Shared.Suites
                             await using (TestServer server = await TestServer.CreateAsync(ct))
                             {
                                 List<CrawlPlanTypeInfo> catalog = server.Crawlers.Catalog();
-                                Expect(catalog.Select(c => c.Type).SequenceEqual(new[] { CrawlPlanTypeEnum.Web, CrawlPlanTypeEnum.Sitemap, CrawlPlanTypeEnum.S3, CrawlPlanTypeEnum.Cifs, CrawlPlanTypeEnum.Nfs, CrawlPlanTypeEnum.GitHub, CrawlPlanTypeEnum.AzureBlob, CrawlPlanTypeEnum.GoogleCloud }), "eight types (local folders stay off without allowed roots): " + String.Join(", ", catalog.Select(c => c.Type)));
+                                Expect(catalog.Select(c => c.Type).SequenceEqual(new[] { CrawlPlanTypeEnum.Web, CrawlPlanTypeEnum.Sitemap, CrawlPlanTypeEnum.S3, CrawlPlanTypeEnum.Cifs, CrawlPlanTypeEnum.Nfs, CrawlPlanTypeEnum.GitHub, CrawlPlanTypeEnum.AzureBlob, CrawlPlanTypeEnum.GoogleCloud, CrawlPlanTypeEnum.SharePoint, CrawlPlanTypeEnum.Sql, CrawlPlanTypeEnum.Confluence, CrawlPlanTypeEnum.Jira, CrawlPlanTypeEnum.ServiceNow }), "thirteen types (local folders stay off without allowed roots): " + String.Join(", ", catalog.Select(c => c.Type)));
                                 Expect(catalog.All(c => c.Fields.Count > 0 && !String.IsNullOrEmpty(c.Description)), "each has a schema and a description");
                                 Expect(catalog.First(c => c.Type == CrawlPlanTypeEnum.S3).Fields.Any(f => f.Name == "secretKey" && f.Kind == "secret"), "secrets are marked");
                             }
+                        }),
+
+                    new TestCaseDescriptor("Crawlers", "Secrets_RedactedFromHistory", "Every secret setting of every crawl plan type is masked in captured request bodies",
+                        executeAsync: ct =>
+                        {
+                            foreach (CrawlPlanTypeEnum type in Enum.GetValues<CrawlPlanTypeEnum>())
+                            {
+                                foreach (string name in CrawlSettingsCodec.SecretNames(CrawlSettingsCodec.SettingsType(type)))
+                                {
+                                    string? stored = JsonBodyRedactor.Redact("{\"" + CrawlSettingsCodec.SettingsProperty(type) + "\":{\"" + name + "\": \"hush \\\" hush\",\"other\":\"kept\"}}");
+                                    Expect(!stored!.Contains("hush") && stored.Contains("kept"), type + "." + name + ": " + stored);
+                                }
+                            }
+                            return Task.CompletedTask;
                         }),
 
                     new TestCaseDescriptor("Crawlers", "Web_ErrorPagesAndRedirectLoops", "Pages that return errors are not listed, a redirect loop ends without looping, and a redirected page is listed once at its final address",

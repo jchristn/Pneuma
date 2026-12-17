@@ -47,6 +47,11 @@ namespace Pneuma.Core.Crawling
                 case CrawlPlanTypeEnum.AzureBlob: return typeof(AzureBlobCrawlSettings);
                 case CrawlPlanTypeEnum.GoogleCloud: return typeof(GoogleCloudCrawlSettings);
                 case CrawlPlanTypeEnum.LocalFolder: return typeof(LocalFolderCrawlSettings);
+                case CrawlPlanTypeEnum.SharePoint: return typeof(SharePointCrawlSettings);
+                case CrawlPlanTypeEnum.Sql: return typeof(SqlCrawlSettings);
+                case CrawlPlanTypeEnum.Confluence: return typeof(ConfluenceCrawlSettings);
+                case CrawlPlanTypeEnum.Jira: return typeof(JiraCrawlSettings);
+                case CrawlPlanTypeEnum.ServiceNow: return typeof(ServiceNowCrawlSettings);
                 default: throw new ArgumentOutOfRangeException(nameof(type), "Unknown crawl plan type " + type + ".");
             }
         }
@@ -77,7 +82,8 @@ namespace Pneuma.Core.Crawling
                     Label = attr.Label,
                     Help = attr.Help,
                     Kind = KindOf(prop, attr),
-                    Required = attr.Required
+                    Required = attr.Required,
+                    Multiline = attr.Multiline
                 };
                 if (attr.Max > attr.Min)
                 {

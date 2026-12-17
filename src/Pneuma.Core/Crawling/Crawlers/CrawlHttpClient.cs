@@ -1,6 +1,8 @@
 namespace Pneuma.Core.Crawling.Crawlers
 {
     using System;
+    using System.Collections.Generic;
+    using System.Linq;
     using System.Net.Http;
     using System.Net.Http.Headers;
     using System.Text;
@@ -140,6 +142,53 @@ namespace Pneuma.Core.Crawling.Crawlers
                 catch (HttpRequestException e) when (e.InnerException is FetchBlockedException blocked)
                 {
                     throw blocked;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Send any request and return its response whatever the status, for callers that handle statuses themselves
+        /// (<see cref="Rest.CrawlRestClient"/>). The same address checks, size cap, and per-host limit apply.
+        /// </summary>
+        /// <param name="request">The request with an absolute URL; the caller disposes it.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The response.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the request or its URL is null.</exception>
+        /// <exception cref="FetchBlockedException">Thrown when the policy refuses the URL.</exception>
+        /// <exception cref="ContentTooLargeException">Thrown when the body exceeds the download limit.</exception>
+        /// <exception cref="HttpRequestException">Thrown for a transport failure.</exception>
+        public async Task<CrawlHttpResponse> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            if (request.RequestUri == null) throw new ArgumentNullException(nameof(request), "The request has no URL.");
+            string url = request.RequestUri.AbsoluteUri;
+            // Errors name the URL without its query, which can carry a pre-authorized download token.
+            string shown = request.RequestUri.GetLeftPart(UriPartial.Path);
+            Policy.EnsureUrlShape(url);
+            if (!request.Headers.Contains("User-Agent")) request.Headers.TryAddWithoutValidation("User-Agent", DefaultUserAgent);
+            using (IDisposable lease = await Policy.HostLimiter.AcquireAsync(url, token).ConfigureAwait(false))
+            {
+                try
+                {
+                    using (HttpResponseMessage response = await _Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                    {
+                        byte[] body = await Policy.ReadBodyAsync(response, shown, token).ConfigureAwait(false);
+                        return new CrawlHttpResponse
+                        {
+                            StatusCode = (int)response.StatusCode,
+                            Bytes = body,
+                            ContentType = response.Content.Headers.ContentType?.MediaType,
+                            ETag = response.Headers.ETag?.Tag,
+                            LastModifiedUtc = response.Content.Headers.LastModified?.UtcDateTime,
+                            RetryAfter = TransientRetryHandler.RetryAfter(response),
+                            Location = response.Headers.Location?.OriginalString,
+                            TotalCount = response.Headers.TryGetValues("X-Total-Count", out IEnumerable<string>? totals) && Int32.TryParse(totals.FirstOrDefault(), out int total) ? total : null
+                        };
+                    }
+                }
+                catch (HttpRequestException e) when (e.InnerException is FetchBlockedException blocked)
+                {
+                    throw new FetchBlockedException(shown, blocked.Reason, blocked.Message.Replace(url, shown, StringComparison.Ordinal));
                 }
             }
         }

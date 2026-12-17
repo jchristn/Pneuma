@@ -2,6 +2,7 @@ namespace Test.Shared.Support
 {
     using System;
     using System.Collections.Generic;
+    using System.Linq;
     using System.Threading;
     using System.Threading.Tasks;
     using Pneuma.Core.Graph;
@@ -165,6 +166,15 @@ namespace Test.Shared.Support
                     result.Add(node);
                 }
                 return Task.FromResult(result);
+            }
+        }
+
+        /// <inheritdoc />
+        public Task<List<GraphEdge>> SearchEdgesByTagsAsync(Dictionary<string, string> tags, int maxResults, CancellationToken token = default)
+        {
+            lock (_Sync)
+            {
+                return Task.FromResult(_Edges.Where(e => tags.All(t => e.Tags.TryGetValue(t.Key, out string? value) && value == t.Value)).Take(maxResults).ToList());
             }
         }
 

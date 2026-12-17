@@ -91,6 +91,22 @@ namespace Pneuma.Core.Crawling
         }
 
         /// <summary>
+        /// <see cref="Validate"/>, then the checks that need to look something up (<see cref="ICrawler.CheckRunAsync"/>),
+        /// such as a graph mapping against the subject's ontology. Used when a plan is saved.
+        /// </summary>
+        /// <param name="plan">The plan.</param>
+        /// <param name="storedSecrets">Names of secrets already stored for the plan, or null for a new plan.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The problems found; empty when the plan is valid.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="plan"/> is null.</exception>
+        public async Task<List<string>> ValidateAsync(CrawlPlan plan, ICollection<string>? storedSecrets, CancellationToken token)
+        {
+            List<string> errors = Validate(plan, storedSecrets);
+            if (errors.Count == 0) errors.AddRange(await _Crawlers.Get(plan.Type).CheckRunAsync(plan, token).ConfigureAwait(false));
+            return errors;
+        }
+
+        /// <summary>
         /// True when a save turns robots.txt off for a Web plan (it was on, or the plan is new). Only system and tenant
         /// administrators may do that; keeping it off on an edit is allowed.
         /// </summary>

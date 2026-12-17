@@ -16,6 +16,12 @@ namespace Pneuma.Core.Crawling
         /// </summary>
         public string? Uri { get; set; } = null;
 
+        /// <summary>
+        /// What include and exclude patterns match, for sources whose key is an id nobody would write a pattern for (a
+        /// SharePoint item id, say). Null matches the key.
+        /// </summary>
+        public string? FilterPath { get; set; } = null;
+
         /// <summary>A display title, when the source provides one.</summary>
         public string? Title { get; set; } = null;
 

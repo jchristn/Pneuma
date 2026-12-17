@@ -406,7 +406,7 @@ label.has-tip, dt.has-tip { text-decoration: underline dotted var(--color-border
 .form-grid > .form-section-heading:first-child { margin-top: 0; }
 .form-grid.form-grid-2col { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-md); align-items: start; }
 .form-grid.form-grid-2col .field-full { grid-column: 1 / -1; }
-@media (max-width: 720px) { .form-grid.form-grid-2col { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .form-grid.form-grid-2col { grid-template-columns: minmax(0, 1fr); } }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-md); }
 .checkbox-field { display: flex; align-items: center; gap: var(--spacing-sm); }
 .checkbox-field input { width: auto; }
@@ -431,6 +431,9 @@ label.has-tip, dt.has-tip { text-decoration: underline dotted var(--color-border
 .copyable-id code { font-family: var(--font-mono); font-size: var(--font-size-xs); }
 .password-field { display: flex; align-items: center; gap: 0.35rem; }
 .password-field input { flex: 1 1 auto; min-width: 0; }
+.password-field textarea { flex: 1 1 auto; min-width: 0; }
+/* Multi-line secrets (a certificate, a key file) are masked like a password once typed. */
+.secret-text { -webkit-text-security: disc; }
 .password-toggle { display: inline-flex; align-items: center; justify-content: center; padding: 0.2rem 0.4rem; background: transparent; border: 1px solid var(--color-border); color: var(--color-text-secondary); cursor: pointer; }
 .password-toggle:disabled { opacity: 0.5; cursor: default; }
 
@@ -1066,6 +1069,13 @@ label.has-tip, dt.has-tip { text-decoration: underline dotted var(--color-border
 .crawl-count-value { font-size: 1.25rem; font-weight: 700; }
 .crawl-count-label { font-size: var(--font-size-xs); color: var(--color-text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
 .crawl-connectivity { margin-top: 0.25rem; }
+/* SQL graph mapping editor */
+.sql-mapping { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; min-width: 0; }
+.sql-mapping > * { max-width: 100%; }
+.sql-mapping .form-section-heading, .sql-mapping > .field, .sql-mapping > .form-group, .sql-mapping-grid, .sql-mapping-row { width: 100%; }
+.sql-mapping-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 0.6rem; align-items: end; }
+.sql-mapping-title { font-weight: 600; color: var(--color-text-secondary); margin-top: 0.4rem; }
+.sql-mapping-row { display: flex; flex-direction: column; align-items: flex-end; gap: 0.6rem; padding: 0.75rem; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface-alt); }
 
 /* Data modals (crawl operation, preview): the body is a column whose results grid takes the remaining height and
    scrolls on its own, so the modal never shows a second scrollbar. Short windows fall back to a scrolling body. */

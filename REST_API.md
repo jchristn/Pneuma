@@ -244,7 +244,7 @@ fails, the job still completes, records a warning, and the next successful inges
 
 ## Crawl plans
 
-A crawl plan keeps a subject in sync with a web site, sitemap, GitHub repository, S3, Azure Blob, or Google Cloud Storage bucket, CIFS or NFS share, or server folder; each run is a crawl
+A crawl plan keeps a subject in sync with a web site, sitemap, GitHub repository, SharePoint Online libraries, Confluence spaces, Jira projects, ServiceNow tables, S3, Azure Blob, or Google Cloud Storage bucket, CIFS or NFS share, server folder, or SQL query; each run is a crawl
 operation. See `docs/CRAWLING.md` for the model and the run lifecycle. Secret settings are write-only: they are stored
 encrypted, never returned (`secretsSet` names them), redacted from request history, and audited by name when they
 change. Permissions: `CrawlPlan` and `CrawlOperation` (Read for GETs, Write for create and replace, Delete for delete,
@@ -252,8 +252,8 @@ Execute for test, preview, start, stop, and confirming deletions).
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/v1.0/crawl-plan-types` | Supported types, each `{ type, displayName, description, settingsProperty, fields: [{ name, label, help, kind, required, min, max, options, default }] }`. `kind` is `string`, `integer`, `boolean`, `list`, `choice`, or `secret`. |
-| POST | `/v1.0/subjects/{subjectId}/crawl-plans` | **Create** `CrawlPlanRequest` `{ name, type, web\|sitemap\|s3\|cifs\|nfs, filter?, schedule?, enabled?, processAdditions?, processUpdates?, processDeletions?, maxDeletionFraction?, retryFailedObjects?, labels?, tags?, operationRetentionDays? }` → **201** `CrawlPlan`. **400** for invalid settings (every problem listed), an invalid cron expression, an interval outside 5 to 525600 minutes, an unknown time zone, a type with no crawler, or a subject without models or a collection; **404** for an unknown subject. |
+| GET | `/v1.0/crawl-plan-types` | Supported types, each `{ type, displayName, description, settingsProperty, fields: [{ name, label, help, kind, required, multiline, min, max, options, default }] }`. `kind` is `string`, `integer`, `boolean`, `list`, `choice`, or `secret`. |
+| POST | `/v1.0/subjects/{subjectId}/crawl-plans` | **Create** `CrawlPlanRequest` `{ name, type, web\|sitemap\|s3\|cifs\|nfs\|gitHub\|azureBlob\|googleCloud\|localFolder\|sharePoint\|sql\|confluence\|jira\|serviceNow, filter?, schedule?, enabled?, processAdditions?, processUpdates?, processDeletions?, maxDeletionFraction?, retryFailedObjects?, labels?, tags?, operationRetentionDays? }` → **201** `CrawlPlan`. **400** for invalid settings (every problem listed), an invalid cron expression, an interval outside 5 to 525600 minutes, an unknown time zone, a type with no crawler, a SQL `mapping` that does not fit the subject's approved ontology, or a subject without models or a collection; **404** for an unknown subject. |
 | GET | `/v1.0/subjects/{subjectId}/crawl-plans` | A subject's plans (paginated). |
 | GET | `/v1.0/crawl-plans` | Plans (paginated; `subjectId=` filters). |
 | GET | `/v1.0/crawl-plans/{id}` | One plan: settings (secrets null), `filter`, `schedule`, flags, `status` (`Idle`, `Running`, `Stopping`), `lastOperationId`, `lastRunUtc`, `lastSuccessUtc`, `nextRunUtc`, `secretsSet`. |
@@ -273,7 +273,7 @@ Execute for test, preview, start, stop, and confirming deletions).
 |--------|------|-------------|
 | GET | `/v1.0/crawl-operations` | Operations, newest first (paginated; `planId=` and `status=` filter; **400** for an unknown status). |
 | GET | `/v1.0/crawl-operations/{id}` | One operation: `trigger` (`Schedule`, `Manual`), `status` (`Running`, `Ingesting`, `Succeeded`, `PartiallySucceeded`, `Failed`, `Cancelled`, `Held`), counts `enumerated`, `added`, `updated`, `retried`, `unchanged`, `deleted`, `missing`, `skipped`, `failed`, `bytesEnumerated`, `heldDeletions`, `error`, and timestamps. |
-| GET | `/v1.0/crawl-operations/{id}/objects` | What the operation did with each object `{ externalKey, action, succeeded, linkId, jobId, detail }` (paginated, at most 1000 per page with `skip=`; `action=` `Add`, `Update`, `Retry`, `Delete`, `Skip`, `Fail`, `Unchanged`, `Missing`). Unchanged objects are counted only. |
+| GET | `/v1.0/crawl-operations/{id}/objects` | What the operation did with each object `{ externalKey, action, succeeded, linkId, jobId, detail }` (paginated, at most 1000 per page with `skip=`; `action=` `Add`, `Update`, `Retry`, `Delete`, `Skip`, `Fail`, `Unchanged`, `Missing`, `Metadata`). Unchanged objects are counted only; a `Metadata` object was renamed or moved without a content change, so its link was updated and it counts as unchanged. |
 | DELETE | `/v1.0/crawl-operations/{id}` | Remove a finished operation (`Succeeded`, `PartiallySucceeded`, `Failed`, `Cancelled`, `Held`) and its per-object records from the history → **204**. Links, ingested content, and the plan are untouched; deleting a `Held` operation discards its pending deletions. **409** while it is `Running` or `Ingesting`; **404** if it is not in the caller's tenant. Needs `CrawlOperation` Delete. |
 | POST | `/v1.0/crawl-operations/{id}/confirm-deletions` | Run the deletions a `Held` operation is waiting on → the operation. **409** when it is not `Held`. |
 

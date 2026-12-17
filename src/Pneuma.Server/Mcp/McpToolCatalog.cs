@@ -289,7 +289,7 @@ namespace Pneuma.Server.Mcp
                 new
                 {
                     name = "pneuma_enumerate_crawl_plans",
-                    description = "Enumerate crawl plans (sources a subject is kept in sync with: a web site, a sitemap, a GitHub repository, an S3, Azure Blob, or Google Cloud Storage bucket, a CIFS or NFS share, or a server folder) as small summaries, paged. Optionally pass subjectId. Use pneuma_get_crawl_plan for the full plan.",
+                    description = "Enumerate crawl plans (sources a subject is kept in sync with: a web site, a sitemap, a GitHub repository, SharePoint Online libraries, Confluence spaces, Jira projects, ServiceNow tables, an S3, Azure Blob, or Google Cloud Storage bucket, a CIFS or NFS share, a server folder, or a SQL query) as small summaries, paged. Optionally pass subjectId. Use pneuma_get_crawl_plan for the full plan.",
                     inputSchema = new
                     {
                         type = "object",
@@ -310,7 +310,7 @@ namespace Pneuma.Server.Mcp
                 new
                 {
                     name = "pneuma_create_crawl_plan",
-                    description = "Create a crawl plan that keeps a subject in sync with a source. 'plan' has name, type (Web, Sitemap, S3, Cifs, Nfs, GitHub, AzureBlob, GoogleCloud, LocalFolder), the settings object named after the type in camelCase (for example web: { startUrls: [...] }), and optional filter, schedule ({ type: Manual|Interval|Cron, intervalMinutes, cronExpression, timeZone }), processAdditions, processUpdates, processDeletions (default false), maxDeletionFraction, labels, and tags. Only create plans the user asked for; a plan can ingest many documents. Test it with pneuma_test_crawl_plan and pneuma_preview_crawl_plan before starting it.",
+                    description = "Create a crawl plan that keeps a subject in sync with a source. 'plan' has name, type (Web, Sitemap, S3, Cifs, Nfs, GitHub, AzureBlob, GoogleCloud, LocalFolder, SharePoint, Sql, Confluence, Jira, ServiceNow), the settings object named after the type in camelCase (for example web: { startUrls: [...] }), and optional filter, schedule ({ type: Manual|Interval|Cron, intervalMinutes, cronExpression, timeZone }), processAdditions, processUpdates, processDeletions (default false), maxDeletionFraction, labels, and tags. Only create plans the user asked for; a plan can ingest many documents. Test it with pneuma_test_crawl_plan and pneuma_preview_crawl_plan before starting it.",
                     inputSchema = new
                     {
                         type = "object",

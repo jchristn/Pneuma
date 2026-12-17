@@ -210,7 +210,7 @@ export const wizardEn = {
     textTitle: 'Title (optional)',
     text: 'Text',
     addText: 'Add text',
-    crawlHint: 'A crawl plan keeps the subject in sync with a web site, sitemap, GitHub repository, storage bucket, file share, or server folder. Test and preview it before its first run.',
+    crawlHint: 'A crawl plan keeps the subject in sync with a web site, sitemap, GitHub repository, storage bucket, file share, SharePoint site, Confluence space, Jira project, ServiceNow table, SQL database, or server folder. Test and preview it before its first run.',
     createPlan: 'Set up a crawl plan',
     linksAdded: 'Added {{count}} link(s); ingestion has started.',
     textAdded: 'Text added; ingestion has started.',

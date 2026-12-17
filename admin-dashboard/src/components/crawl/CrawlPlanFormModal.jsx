@@ -4,6 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import Modal from '../Modal';
 import LabelTagEditor, { toLabelTagPayload } from '../LabelTagEditor';
 import ConnectivityResultView from './ConnectivityResultView';
+import SqlMappingEditor from './SqlMappingEditor';
+import { usesMapping, mappingToForm, formToMapping } from './sqlMapping';
 import { settingsProperty, settingsToForm, formToSettings, linesToList } from './crawlUtils';
 
 // One settings field rendered from the type catalog's schema.
@@ -33,9 +35,15 @@ function SchemaField({ field, value, onChange, secretSet, clear, onClear }) {
   } else if (field.kind === 'secret') {
     input = (
       <div className="password-field">
-        <input id={id} type="password" autoComplete="new-password" value={value} disabled={clear}
-          placeholder={secretSet ? t('crawl.secretSetPlaceholder') : t('crawl.secretNotSetPlaceholder')}
-          onChange={(e) => onChange(e.target.value)} />
+        {field.multiline ? (
+          <textarea id={id} rows={4} className="secret-text" autoComplete="off" spellCheck={false} value={value} disabled={clear}
+            placeholder={secretSet ? t('crawl.secretSetPlaceholder') : t('crawl.secretNotSetPlaceholder')}
+            onChange={(e) => onChange(e.target.value)} />
+        ) : (
+          <input id={id} type="password" autoComplete="new-password" value={value} disabled={clear}
+            placeholder={secretSet ? t('crawl.secretSetPlaceholder') : t('crawl.secretNotSetPlaceholder')}
+            onChange={(e) => onChange(e.target.value)} />
+        )}
         {secretSet && (
           <label className="checkbox-field" title={t('crawl.clearSecretTip')}>
             <input type="checkbox" checked={clear} onChange={(e) => onClear(e.target.checked)} />
@@ -44,6 +52,8 @@ function SchemaField({ field, value, onChange, secretSet, clear, onClear }) {
         )}
       </div>
     );
+  } else if (field.multiline) {
+    input = <textarea id={id} rows={6} spellCheck={false} value={value} onChange={(e) => onChange(e.target.value)} />;
   } else {
     input = <input id={id} type="text" value={value} onChange={(e) => onChange(e.target.value)} />;
   }
@@ -70,6 +80,7 @@ function CrawlPlanFormModal({ plan = null, duplicateOf = null, types = [], subje
   const typeInfo = useMemo(() => types.find((x) => x.type === type), [types, type]);
   const fields = typeInfo?.fields || [];
   const [values, setValues] = useState(() => settingsToForm(fields, source ? source[settingsProperty(source.type)] : null));
+  const [mapping, setMapping] = useState(() => mappingToForm(source?.sql?.mapping));
   const [clearSecrets, setClearSecrets] = useState([]);
   const [enabled, setEnabled] = useState(source ? source.enabled !== false : true);
   const [scheduleType, setScheduleType] = useState(source?.schedule?.type || 'Manual');
@@ -100,6 +111,7 @@ function CrawlPlanFormModal({ plan = null, duplicateOf = null, types = [], subje
     setType(next);
     const info = types.find((x) => x.type === next);
     setValues(settingsToForm(info?.fields || [], null));
+    setMapping(mappingToForm(null));
     setClearSecrets([]);
     setTestResult(null);
   };
@@ -110,7 +122,7 @@ function CrawlPlanFormModal({ plan = null, duplicateOf = null, types = [], subje
       name: name.trim(),
       type,
       enabled,
-      [settingsProperty(type)]: formToSettings(fields, values),
+      [settingsProperty(type)]: { ...formToSettings(fields, values), ...(usesMapping(type, values) ? { mapping: formToMapping(mapping) } : {}) },
       filter: {
         includePatterns: linesToList(include),
         excludePatterns: linesToList(exclude),
@@ -201,13 +213,14 @@ function CrawlPlanFormModal({ plan = null, duplicateOf = null, types = [], subje
         <div className="form-section-heading field-full">{t('crawl.sectionSource')}</div>
         {types.length === 0 && <div className="field-full empty-message">{t('crawl.noTypes')}</div>}
         {fields.map((f) => (
-          <div key={f.name} className={f.kind === 'list' ? 'field-full' : ''}>
+          <div key={f.name} className={f.kind === 'list' || f.multiline ? 'field-full' : ''}>
             <SchemaField field={f} value={values[f.name] ?? ''} secretSet={secretsSet.includes(f.name)}
               clear={clearSecrets.includes(f.name)}
               onClear={(c) => setClearSecrets((prev) => (c ? [...prev, f.name] : prev.filter((n) => n !== f.name)))}
               onChange={(v) => setValues((prev) => ({ ...prev, [f.name]: v }))} />
           </div>
         ))}
+        {usesMapping(type, values) && <SqlMappingEditor value={mapping} onChange={setMapping} />}
 
         <div className="form-section-heading field-full">{t('crawl.sectionFilter')}</div>
         <div className="field">

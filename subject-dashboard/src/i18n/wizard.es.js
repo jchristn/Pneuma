@@ -209,7 +209,7 @@ export const wizardEs = {
     textTitle: 'Título (opcional)',
     text: 'Texto',
     addText: 'Añadir texto',
-    crawlHint: 'Un plan de rastreo mantiene el tema sincronizado con un sitio web, un mapa del sitio, un repositorio de GitHub, un bucket, un recurso compartido o una carpeta del servidor.',
+    crawlHint: 'Un plan de rastreo mantiene el tema sincronizado con un sitio web, un mapa del sitio, un repositorio de GitHub, un bucket, un recurso compartido, un sitio de SharePoint, un espacio de Confluence, un proyecto de Jira, una tabla de ServiceNow, una base de datos SQL o una carpeta del servidor.',
     createPlan: 'Configurar un plan de rastreo',
     linksAdded: 'Se añadieron {{count}} enlace(s); la ingesta ha comenzado.',
     textAdded: 'Texto añadido; la ingesta ha comenzado.',

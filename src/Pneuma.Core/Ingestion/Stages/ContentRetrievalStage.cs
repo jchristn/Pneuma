@@ -8,6 +8,7 @@ namespace Pneuma.Core.Ingestion.Stages
     using System.Threading.Tasks;
     using Pneuma.Core.Enums;
     using Pneuma.Core.Ingestion.Enums;
+    using Pneuma.Core.Ingestion.Graph;
     using Pneuma.Core.Ingestion.Models;
     using Pneuma.Core.Models;
 
@@ -58,6 +59,8 @@ namespace Pneuma.Core.Ingestion.Stages
             byte[] data = resolved.Bytes;
             context.SourceBytes = data;
             context.DeclaredDocumentType = resolved.DeclaredDocumentType;
+            context.Facts = resolved.Facts;
+            context.UsesModel = resolved.UsesModel;
             await _Deps.Journal.TryStoreAsync("source", () => _Deps.Artifacts.PutSourceAsync(job.LinkId, data, existingLink?.ContentType, token), token).ConfigureAwait(false);
 
             // Delta detection: hash the fetched bytes and, if identical to what the link last ingested successfully,
@@ -66,6 +69,7 @@ namespace Pneuma.Core.Ingestion.Stages
             // before (it has a live version and a hash), not on its status: the link is Processing while its job runs,
             // and refreshes and crawls set it to Submitted first. A manual re-ingest clears the hash to force a full run.
             context.ContentHash = ComputeContentHash(data);
+            if (context.Facts != null) context.ContentHash = StructuredFingerprint.Combine(context.ContentHash, context.Facts, context.UsesModel);
             if (existingLink != null
                 && existingLink.LastIngestedUtc.HasValue
                 && !String.IsNullOrEmpty(existingLink.ContentHash)

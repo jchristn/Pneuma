@@ -97,7 +97,7 @@
       "tenantId": "pneuma",
       "tenantName": "Pneuma",
       "defaultCollectionName": "default",
-      "defaultCollectionDimensionality": 384
+      "defaultCollectionDimensionality": 768
     },
     "liteGraph": {
       "endpoint": "http://litegraph:8701/",

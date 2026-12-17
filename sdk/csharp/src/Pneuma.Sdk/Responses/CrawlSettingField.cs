@@ -20,6 +20,9 @@ namespace Pneuma.Sdk.Responses
         /// <summary>True when required.</summary>
         public bool Required { get; set; } = false;
 
+        /// <summary>True for text that spans lines.</summary>
+        public bool Multiline { get; set; } = false;
+
         /// <summary>Minimum for an integer.</summary>
         public long? Min { get; set; } = null;
 

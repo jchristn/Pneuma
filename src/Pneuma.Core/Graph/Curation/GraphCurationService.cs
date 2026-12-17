@@ -59,7 +59,8 @@ namespace Pneuma.Core.Graph.Curation
             Ontology.TagCorroborationCount, Ontology.TagCommunityId, Ontology.TagMemberCount, Ontology.TagAssertedBy,
             Ontology.TagTaxonomyConcept, Ontology.TagOntologyVersion, Ontology.TagCurated, Ontology.TagCuratedBy,
             Ontology.TagCuratedUtc, Ontology.TagLastEditId, Ontology.TagSha256, Ontology.TagValidFrom, Ontology.TagValidTo,
-            Ontology.TagObservedUtc, Ontology.TagSupersededBy
+            Ontology.TagObservedUtc, Ontology.TagSupersededBy, Ontology.TagStructured, Ontology.TagStructuredJob,
+            Ontology.TagPlaceholder, Ontology.TagAssertionKey, Ontology.TagAssertionShared, Ontology.TagCrawlPlanId, Ontology.TagSourceObject, Ontology.TagSourceKey
         };
 
         #endregion
@@ -96,7 +97,7 @@ namespace Pneuma.Core.Graph.Curation
         public static bool IsReservedTagKey(string? key)
         {
             if (String.IsNullOrEmpty(key)) return false;
-            return ReservedTagKeys.Contains(key) || String.Equals(key, Ontology.TagAliases, StringComparison.OrdinalIgnoreCase) || EntityAliases.IsAliasTag(key);
+            return ReservedTagKeys.Contains(key) || String.Equals(key, Ontology.TagAliases, StringComparison.OrdinalIgnoreCase) || EntityAliases.IsAliasTag(key) || ExternalIdentity.IsIdentityTag(key);
         }
 
         /// <summary>The subject a node belongs to, for authorization before an edit.</summary>
@@ -552,6 +553,8 @@ namespace Pneuma.Core.Graph.Curation
                 List<string?> names = new List<string?> { source.Name, source.CanonicalName };
                 foreach (string alias in EntityAliases.DisplayAliases(source)) names.Add(alias);
                 EntityAliases.Add(target, names);
+                // Its keys in structured sources too, so the next ingest of those rows updates the remaining node.
+                ExternalIdentity.Inherit(target, source);
                 MarkCurated(target.Tags, actor, edit);
                 GraphNode updatedTarget = await graph.UpdateNodeAsync(target, token).ConfigureAwait(false);
 

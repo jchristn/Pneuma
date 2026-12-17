@@ -89,6 +89,7 @@ namespace Pneuma.Core.Database.SqlServer
             Leases = new LeaseMethods(this);
             CrawlPlans = new CrawlPlanMethods(this);
             CrawlObjects = new CrawlObjectMethods(this);
+            CrawlPlanStates = new CrawlPlanStateMethods(this);
             CrawlOperations = new CrawlOperationMethods(this);
             IngestionJobAttempts = new IngestionJobAttemptMethods(this);
             EvalRuns = new EvalRunMethods(this);

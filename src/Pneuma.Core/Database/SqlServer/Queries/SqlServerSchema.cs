@@ -317,6 +317,7 @@ namespace Pneuma.Core.Database.SqlServer.Queries
                     "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_entityresolutions_subject' AND object_id = OBJECT_ID(N'dbo.entityresolutions')) CREATE INDEX idx_entityresolutions_subject ON dbo.entityresolutions (tenantid, subjectid, decision, createdutc);",
                     "IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'idx_entityresolutions_job' AND object_id = OBJECT_ID(N'dbo.entityresolutions')) CREATE INDEX idx_entityresolutions_job ON dbo.entityresolutions (tenantid, jobid);"
                 }));
+                list.AddRange(SqlServerCrawlerSchema.Migrations());
                 return list;
             }
         }

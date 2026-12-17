@@ -317,6 +317,7 @@ namespace Pneuma.Core.Database.Postgresql.Queries
                     "CREATE INDEX IF NOT EXISTS idx_entityresolutions_subject ON entityresolutions (tenantid, subjectid, decision, createdutc);",
                     "CREATE INDEX IF NOT EXISTS idx_entityresolutions_job ON entityresolutions (tenantid, jobid);"
                 }));
+                list.AddRange(PostgresqlCrawlerSchema.Migrations());
                 return list;
             }
         }

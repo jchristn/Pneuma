@@ -3,6 +3,8 @@ namespace Test.Shared.Suites
     using System;
     using System.Collections.Generic;
     using System.Threading.Tasks;
+    using Pneuma.Core.Crawling;
+    using Pneuma.Core.Crawling.Sql;
     using Pneuma.Core.Database;
     using Pneuma.Core.Enums;
     using Pneuma.Core.Ingestion.Enums;
@@ -10,6 +12,7 @@ namespace Test.Shared.Suites
     using Pneuma.Core.Ingestion.Models;
     using Pneuma.Core.Requests;
     using Pneuma.Core.Responses;
+    using Pneuma.Core.Serialization;
     using Test.Shared.Support;
     using Touchstone.Core;
 
@@ -107,6 +110,59 @@ namespace Test.Shared.Suites
 
                             if (!await db.Prompts.DeleteAsync(prompt.Id, ct)) throw new Exception("delete should return true");
                             if (await db.Prompts.ReadAsync(prompt.Id, ct) != null) throw new Exception("deleted prompt should read null");
+                        }),
+
+                    new TestCaseDescriptor("OpsDb", "CrawlPlanState_PendingCommitDiscard", "What a crawl remembers is invisible until its operation commits it; a discard leaves the committed values, and nothing crosses plans or tenants",
+                        executeAsync: async ct =>
+                        {
+                            await using DatabaseDriverBase db = await TestDatabase.CreateAsync(ct);
+                            await db.CrawlPlanStates.SavePendingAsync("ten_a", "cpl_1", "cop_1", new Dictionary<string, string?> { { "delta", "one" }, { "folder", "Políticas/人事" } }, ct);
+                            if ((await db.CrawlPlanStates.ReadAsync("ten_a", "cpl_1", ct)).Count != 0) throw new Exception("pending state should not be read");
+                            await db.CrawlPlanStates.CommitAsync("ten_a", "cpl_1", "cop_1", ct);
+                            Dictionary<string, string> first = await db.CrawlPlanStates.ReadAsync("ten_a", "cpl_1", ct);
+                            if (first.Count != 2 || first["delta"] != "one" || first["folder"] != "Políticas/人事") throw new Exception("committed state did not round-trip");
+
+                            await db.CrawlPlanStates.SavePendingAsync("ten_a", "cpl_1", "cop_2", new Dictionary<string, string?> { { "delta", "two" } }, ct);
+                            await db.CrawlPlanStates.DiscardAsync("ten_a", "cpl_1", "cop_2", ct);
+                            await db.CrawlPlanStates.CommitAsync("ten_a", "cpl_1", "cop_2", ct);
+                            if ((await db.CrawlPlanStates.ReadAsync("ten_a", "cpl_1", ct))["delta"] != "one") throw new Exception("a discarded change should not be committed");
+
+                            await db.CrawlPlanStates.SavePendingAsync("ten_a", "cpl_1", "cop_3", new Dictionary<string, string?> { { "delta", "three" }, { "folder", null } }, ct);
+                            await db.CrawlPlanStates.CommitAsync("ten_a", "cpl_1", "cop_3", ct);
+                            Dictionary<string, string> third = await db.CrawlPlanStates.ReadAsync("ten_a", "cpl_1", ct);
+                            if (third.Count != 1 || third["delta"] != "three") throw new Exception("a change should replace and a null should remove");
+
+                            if ((await db.CrawlPlanStates.ReadAsync("ten_b", "cpl_1", ct)).Count != 0) throw new Exception("state must not leak across tenants");
+                            if ((await db.CrawlPlanStates.ReadAsync("ten_a", "cpl_2", ct)).Count != 0) throw new Exception("state must not leak across plans");
+                        }),
+
+                    new TestCaseDescriptor("OpsDb", "CrawlSqlMapping_RoundTrips", "A SQL plan's mapping is stored in its own tables, replaced on update, listed with the plan, and deleted with it",
+                        executeAsync: async ct =>
+                        {
+                            await using DatabaseDriverBase db = await TestDatabase.CreateAsync(ct);
+                            SqlGraphMapping mapping = new SqlGraphMapping { NodeType = "Person", NameColumn = "naïve 名前", KeySpace = "crm" };
+                            mapping.Properties.Add(new SqlPropertyMapping { Column = "b", Name = "it's" });
+                            mapping.Properties.Add(new SqlPropertyMapping { Column = "a" });
+                            mapping.TextColumns.AddRange(new[] { "z", "y" });
+                            mapping.Edges.Add(new SqlEdgeMapping { EdgeType = "WORKS_FOR", TargetNodeType = "Organization", TargetKeyColumn = "org", TargetNameColumn = "org_name", TargetKeySpace = "orgs", ValidFromColumn = "f", ValidToColumn = "t" });
+                            mapping.Edges.Add(new SqlEdgeMapping { EdgeType = "CREATED_BY", TargetNodeType = "Work", TargetNameColumn = "work", Incoming = true });
+                            CrawlPlan plan = new CrawlPlan { TenantId = "ten_a", SubjectId = "sub_a", Name = "Staff", Type = CrawlPlanTypeEnum.Sql, Sql = new SqlCrawlSettings { Provider = "MySql", Query = "SELECT 'é' AS id", KeyColumn = "id", Mode = "Mapping", Mapping = mapping } };
+                            plan = await db.CrawlPlans.CreateAsync(plan, ct);
+                            CrawlPlan other = await db.CrawlPlans.CreateAsync(new CrawlPlan { TenantId = "ten_a", SubjectId = "sub_a", Name = "Rows", Type = CrawlPlanTypeEnum.Sql, Sql = new SqlCrawlSettings { Query = "SELECT 1 AS id", KeyColumn = "id" } }, ct);
+
+                            CrawlPlan read = (await db.CrawlPlans.ReadAsync("ten_a", plan.Id, ct))!;
+                            if (Json.Serialize(read.Sql!.Mapping) != Json.Serialize(mapping) || read.Sql.Query != "SELECT 'é' AS id") throw new Exception("the mapping did not round-trip: " + Json.Serialize(read.Sql));
+                            if ((await db.CrawlPlans.ReadAsync("ten_a", other.Id, ct))!.Sql!.Mapping != null) throw new Exception("a plan without a mapping has none");
+                            if ((await db.CrawlPlans.ReadAsync("ten_b", plan.Id, ct)) != null) throw new Exception("plans must not leak across tenants");
+
+                            read.Sql.Mapping!.Edges.RemoveAt(0);
+                            read.Sql.Mapping.TextColumns.Clear();
+                            await db.CrawlPlans.UpdateAsync(read, ct);
+                            SqlGraphMapping updated = (await db.CrawlPlans.ReadAsync("ten_a", plan.Id, ct))!.Sql!.Mapping!;
+                            if (updated.Edges.Count != 1 || !updated.Edges[0].Incoming || updated.TextColumns.Count != 0 || updated.Properties.Count != 2) throw new Exception("an update should replace the mapping: " + Json.Serialize(updated));
+
+                            await db.CrawlPlans.DeleteAsync("ten_a", plan.Id, ct);
+                            if (await db.CrawlPlans.ReadAsync("ten_a", plan.Id, ct) != null) throw new Exception("the plan should be gone");
                         })
                 });
         }

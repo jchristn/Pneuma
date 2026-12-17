@@ -26,7 +26,7 @@ namespace Pneuma.Core.Crawling
         public string? Endpoint { get; set; } = null;
 
         /// <summary>Service account key (JSON). Secret.</summary>
-        [CrawlSetting("Service account key", "The service account's JSON key with read access to the bucket. Stored encrypted and never returned.", Secret = true, Required = true)]
+        [CrawlSetting("Service account key", "The service account's JSON key with read access to the bucket. Stored encrypted and never returned.", Secret = true, Multiline = true, Required = true)]
         public string? JsonCredentials { get; set; } = null;
 
         #endregion

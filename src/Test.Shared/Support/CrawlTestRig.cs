@@ -6,8 +6,11 @@ namespace Test.Shared.Support
     using System.Threading.Tasks;
     using Pneuma.Core.Crawling;
     using Pneuma.Core.Enums;
+    using Pneuma.Core.Ingestion.Deletion;
     using Pneuma.Core.Models;
+    using Pneuma.Core.Ontologies;
     using Pneuma.Core.Security;
+    using Pneuma.Core.Storage;
     using SyslogLogging;
 
     /// <summary>
@@ -52,15 +55,31 @@ namespace Test.Shared.Support
         /// <summary>Create a rig with a configured subject.</summary>
         /// <param name="ct">Cancellation token.</param>
         /// <returns>The rig.</returns>
-        public static async Task<CrawlTestRig> CreateAsync(CancellationToken ct)
+        public static Task<CrawlTestRig> CreateAsync(CancellationToken ct)
+        {
+            return CreateAsync(null, ct);
+        }
+
+        /// <summary>Create a rig with a configured subject and, with a chat URL, a completion runner pointing at it.</summary>
+        /// <param name="chatBaseUrl">Base URL of a stub chat endpoint, or null.</param>
+        /// <param name="ct">Cancellation token.</param>
+        /// <returns>The rig.</returns>
+        public static async Task<CrawlTestRig> CreateAsync(string? chatBaseUrl, CancellationToken ct)
         {
             CrawlTestRig rig = new CrawlTestRig();
             rig.Logging.Settings.EnableConsole = false;
-            rig.H = await IngestionHarness.CreateAsync(null, ct).ConfigureAwait(false);
+            rig.H = await IngestionHarness.CreateAsync(chatBaseUrl, ct).ConfigureAwait(false);
             Subject subject = await rig.H.Db.Subjects.ReadAsync(rig.H.TenantId, rig.H.SubjectId, ct).ConfigureAwait(false) ?? throw new InvalidOperationException("subject gone");
             subject.Collection = rig.H.CollectionId;
             subject.EmbeddingModel = "stub-embedding";
             subject.InferenceModel = "stub-inference";
+            if (chatBaseUrl != null)
+            {
+                foreach (ModelRunner runner in await rig.H.Db.ModelRunners.EnumerateAsync(rig.H.TenantId, ct).ConfigureAwait(false))
+                {
+                    if (runner.Name.StartsWith("stub-chat-", StringComparison.Ordinal)) subject.InferenceModel = runner.Id;
+                }
+            }
             await rig.H.Db.Subjects.UpdateAsync(subject, ct).ConfigureAwait(false);
 
             rig.Crawlers.Register(rig.Crawler);
@@ -98,7 +117,7 @@ namespace Test.Shared.Support
                 Web = new WebCrawlSettings { StartUrls = new List<string> { "https://fake.example/" } }
             };
             configure?.Invoke(plan);
-            List<string> errors = Plans.Validate(plan, null);
+            List<string> errors = await Plans.ValidateAsync(plan, null, ct).ConfigureAwait(false);
             if (errors.Count > 0) throw new InvalidOperationException("invalid plan: " + String.Join(" ", errors));
             CrawlPlanSaveResult saved = await Plans.CreateAsync(plan, ct).ConfigureAwait(false);
             return saved.Plan;
@@ -120,6 +139,40 @@ namespace Test.Shared.Support
             await H.RunAllQueuedAsync(new FakeSemanticProcessor(), ct).ConfigureAwait(false);
             await Scheduler.RunPassAsync(ct).ConfigureAwait(false);
             return await H.Db.CrawlOperations.ReadAsync(H.TenantId, started.Operation.Id, ct).ConfigureAwait(false) ?? throw new InvalidOperationException("operation gone");
+        }
+
+        /// <summary>Delete the links the last run marked for deletion, as the deletion worker does.</summary>
+        /// <param name="planId">Plan identifier.</param>
+        /// <param name="ct">Cancellation token.</param>
+        /// <returns>How many links were deleted.</returns>
+        public async Task<int> RunDeletionsAsync(string planId, CancellationToken ct)
+        {
+            CascadeDeletionService cascade = new CascadeDeletionService(H.Db, new NullArtifactStore(), H.Recall, new FakeGraphRepositoryFactory(H.Graph), H.Blobs, H.Recall, new FakeLiteGraphTenantAdmin());
+            int deleted = 0;
+            foreach (SubjectLink link in await H.Db.SubjectLinks.EnumerateByCrawlPlanAsync(H.TenantId, planId, ct).ConfigureAwait(false))
+            {
+                if (link.DeletionStatus == LinkDeletionStatusEnum.None) continue;
+                await cascade.DeleteLinkCascadeAsync(H.TenantId, link.Id, ct).ConfigureAwait(false);
+                deleted++;
+            }
+            return deleted;
+        }
+
+        /// <summary>Pin an ontology version to the subject, stored as approved.</summary>
+        /// <param name="contents">The version's contents.</param>
+        /// <param name="ct">Cancellation token.</param>
+        public async Task PinAsync(OntologyVersion contents, CancellationToken ct)
+        {
+            TenantOntology ontology = await H.Db.Ontologies.CreateAsync(new TenantOntology { TenantId = H.TenantId, Name = "Ontology " + Guid.NewGuid().ToString("N").Substring(0, 8) }, ct).ConfigureAwait(false);
+            contents.TenantId = H.TenantId;
+            contents.OntologyId = ontology.Id;
+            contents.VersionNumber = 1;
+            contents.Status = OntologyVersionStatusEnum.Approved;
+            contents.ApprovedUtc = DateTime.UtcNow;
+            await H.Db.OntologyVersions.CreateAsync(contents, ct).ConfigureAwait(false);
+            Subject subject = await H.Db.Subjects.ReadAsync(H.TenantId, H.SubjectId, ct).ConfigureAwait(false) ?? throw new InvalidOperationException("subject gone");
+            subject.OntologyVersionId = contents.Id;
+            await H.Db.Subjects.UpdateAsync(subject, ct).ConfigureAwait(false);
         }
 
         /// <summary>Dispose the scheduler and the harness.</summary>

@@ -117,6 +117,9 @@ namespace Pneuma.Core.Ingestion.Graph
         public const string TagAssertedBy = "assertedBy";
         /// <summary>The <see cref="TagAssertedBy"/> value for elements created by deterministic taxonomy tagging.</summary>
         public const string AssertedByTaxonomy = "taxonomy";
+
+        /// <summary>The <see cref="TagAssertedBy"/> value for elements a crawler asserted from structured data.</summary>
+        public const string AssertedByCrawler = "crawler";
         /// <summary>The taxonomy concept key an element was created for.</summary>
         public const string TagTaxonomyConcept = "taxonomyConcept";
         /// <summary>The ontology version an element was checked against when it was asserted.</summary>
@@ -145,6 +148,38 @@ namespace Pneuma.Core.Ingestion.Graph
         public const string TagAliases = "aliases";
         /// <summary>Prefix of a node's alias key tags: <c>alias.&lt;normalized name&gt;</c> = <c>true</c>, found by exact tag search.</summary>
         public const string AliasTagPrefix = "alias.";
+
+        /// <summary>"true" on a node that a crawler's structured facts (a SQL mapping, a page hierarchy) created or identified.</summary>
+        public const string TagStructured = "structured";
+
+        /// <summary>The ingestion job whose object this node is (the mapped row, the page), as opposed to a node it refers to.</summary>
+        public const string TagStructuredJob = "structuredJob";
+
+        /// <summary>"true" on a node known only by a key so far; it gets its name when its own object is ingested.</summary>
+        public const string TagPlaceholder = "placeholder";
+
+        /// <summary>Identifies one structured assertion (plan, object, and which relationship), so a re-ingest updates its edge.</summary>
+        public const string TagAssertionKey = "assertionKey";
+        /// <summary>
+        /// Marks a relationship that many crawled objects assert alike, such as a folder inside a space. It lasts while any of
+        /// them still uses the node it points at. Value "true".
+        /// </summary>
+        public const string TagAssertionShared = "assertionShared";
+
+        /// <summary>The crawl plan that asserted a structured element.</summary>
+        public const string TagCrawlPlanId = "crawlPlanId";
+
+        /// <summary>Where a structured element came from: the table or query, or the space, project, or table crawled.</summary>
+        public const string TagSourceObject = "sourceObject";
+
+        /// <summary>The key of the row or object that asserted a structured element.</summary>
+        public const string TagSourceKey = "sourceKey";
+
+        /// <summary>Prefix of external identity tags: <c>externalId.&lt;key space&gt;:&lt;key&gt;</c> = <c>true</c>, found by exact tag search.</summary>
+        public const string ExternalIdTagPrefix = "externalId.";
+
+        /// <summary>Prefix of property tags a structured source set: <c>prop.&lt;name&gt;</c> = the value.</summary>
+        public const string PropertyTagPrefix = "prop.";
 
         #endregion
 

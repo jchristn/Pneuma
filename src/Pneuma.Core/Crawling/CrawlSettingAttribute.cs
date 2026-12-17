@@ -33,6 +33,9 @@ namespace Pneuma.Core.Crawling
         /// <summary>True for a secret (password, token, key): stored encrypted, write-only, redacted in logs.</summary>
         public bool Secret { get; set; } = false;
 
+        /// <summary>True for text that spans lines (a certificate, a query), so forms offer a text area.</summary>
+        public bool Multiline { get; set; } = false;
+
         #endregion
 
         #region Constructors-and-Factories

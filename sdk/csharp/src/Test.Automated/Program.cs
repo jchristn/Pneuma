@@ -305,6 +305,52 @@ namespace Test.Automated
                         Expect(page.Objects.Count == 1 && page.Objects[0].Name == "Ada Lovelace", "node deserialized");
                     }).ConfigureAwait(false);
 
+                    await Step("Offline: crawl plan sends SharePoint settings", async () =>
+                    {
+                        handler.ResponseBody = "{\"id\":\"cpl_1\",\"type\":\"SharePoint\",\"sharePoint\":{\"tenantId\":\"t\",\"clientSecret\":null,\"sites\":[\"https://contoso.example/sites/hr\"]},\"secretsSet\":[\"clientSecret\"]}";
+                        CrawlPlan plan = await client.CreateCrawlPlanAsync("sub_1", new CrawlPlanRequest
+                        {
+                            Name = "HR",
+                            Type = CrawlPlanTypeEnum.SharePoint,
+                            SharePoint = new SharePointCrawlSettings { TenantId = "t", ClientId = "c", ClientSecret = "s", Sites = new List<string> { "https://contoso.example/sites/hr" } }
+                        }).ConfigureAwait(false);
+                        Expect(handler.Last.Method == "POST" && handler.Last.PathAndQuery == "/v1.0/subjects/sub_1/crawl-plans", "path " + handler.Last.PathAndQuery);
+                        Expect(handler.Last.Body!.Contains("\"type\":\"SharePoint\"") && handler.Last.Body.Contains("\"clientSecret\":\"s\""), "body " + handler.Last.Body);
+                        Expect(plan.Type == CrawlPlanTypeEnum.SharePoint && plan.SharePoint!.Sites.Count == 1 && plan.SecretsSet.Contains("clientSecret"), "plan deserialized");
+                    }).ConfigureAwait(false);
+
+                    await Step("Offline: crawl plan sends a SQL graph mapping", async () =>
+                    {
+                        handler.ResponseBody = "{\"id\":\"cpl_2\",\"type\":\"Sql\",\"sql\":{\"provider\":\"MySql\",\"connectionString\":null,\"mode\":\"Mapping\",\"mapping\":{\"nodeType\":\"Person\",\"nameColumn\":\"name\",\"properties\":[],\"edges\":[{\"edgeType\":\"WORKS_FOR\",\"targetNodeType\":\"Organization\",\"targetKeyColumn\":\"dept\",\"incoming\":false}],\"textColumns\":[]}},\"secretsSet\":[\"connectionString\"]}";
+                        SqlGraphMapping mapping = new SqlGraphMapping { NodeType = "Person", NameColumn = "name" };
+                        mapping.Edges.Add(new SqlEdgeMapping { EdgeType = "WORKS_FOR", TargetNodeType = "Organization", TargetKeyColumn = "dept" });
+                        CrawlPlan plan = await client.CreateCrawlPlanAsync("sub_1", new CrawlPlanRequest
+                        {
+                            Name = "Staff",
+                            Type = CrawlPlanTypeEnum.Sql,
+                            Sql = new SqlCrawlSettings { Provider = "MySql", ConnectionString = "Server=db", Query = "SELECT * FROM staff", KeyColumn = "id", Mode = "Mapping", Mapping = mapping }
+                        }).ConfigureAwait(false);
+                        Expect(handler.Last.Body!.Contains("\"type\":\"Sql\"") && handler.Last.Body.Contains("\"targetKeyColumn\":\"dept\""), "body " + handler.Last.Body);
+                        Expect(plan.Sql!.Mapping!.Edges[0].EdgeType == "WORKS_FOR" && plan.Sql.ConnectionString == null, "plan deserialized");
+                    }).ConfigureAwait(false);
+
+                    await Step("Offline: crawl plan sends Confluence, Jira, and ServiceNow settings", async () =>
+                    {
+                        handler.ResponseBody = "{\"id\":\"cpl_3\",\"type\":\"ServiceNow\",\"serviceNow\":{\"baseUrl\":\"https://desk.example\",\"password\":null,\"tables\":[\"kb_knowledge\"],\"pageSize\":100},\"secretsSet\":[\"password\"]}";
+                        CrawlPlan plan = await client.CreateCrawlPlanAsync("sub_1", new CrawlPlanRequest
+                        {
+                            Name = "Desk",
+                            Type = CrawlPlanTypeEnum.ServiceNow,
+                            ServiceNow = new ServiceNowCrawlSettings { BaseUrl = "https://desk.example", Username = "reader", Password = "s" }
+                        }).ConfigureAwait(false);
+                        Expect(handler.Last.Body!.Contains("\"type\":\"ServiceNow\"") && handler.Last.Body.Contains("\"password\":\"s\""), "body " + handler.Last.Body);
+                        Expect(plan.ServiceNow!.PageSize == 100 && plan.SecretsSet.Contains("password"), "plan deserialized");
+                        await client.CreateCrawlPlanAsync("sub_1", new CrawlPlanRequest { Name = "Wiki", Type = CrawlPlanTypeEnum.Confluence, Confluence = new ConfluenceCrawlSettings { BaseUrl = "https://site.example", Email = "reader@site.example", ApiToken = "s", Spaces = new List<string> { "HR" } } }).ConfigureAwait(false);
+                        Expect(handler.Last.Body!.Contains("\"type\":\"Confluence\"") && handler.Last.Body.Contains("\"spaces\":[\"HR\"]"), "body " + handler.Last.Body);
+                        await client.CreateCrawlPlanAsync("sub_1", new CrawlPlanRequest { Name = "Issues", Type = CrawlPlanTypeEnum.Jira, Jira = new JiraCrawlSettings { BaseUrl = "https://site.example", Email = "reader@site.example", ApiToken = "s", Projects = new List<string> { "HR" } } }).ConfigureAwait(false);
+                        Expect(handler.Last.Body!.Contains("\"type\":\"Jira\"") && handler.Last.Body.Contains("\"projects\":[\"HR\"]"), "body " + handler.Last.Body);
+                    }).ConfigureAwait(false);
+
                     await Step("Offline: graph explorer reads", async () =>
                     {
                         handler.ResponseBody = "{\"subjectId\":\"sub_1\",\"nodeTypes\":[{\"type\":\"Person\",\"count\":3}],\"truncated\":false}";

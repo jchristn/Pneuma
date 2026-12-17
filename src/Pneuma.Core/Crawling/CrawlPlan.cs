@@ -67,6 +67,21 @@ namespace Pneuma.Core.Crawling
         /// <summary>local folder settings, when <see cref="Type"/> is LocalFolder.</summary>
         public LocalFolderCrawlSettings? LocalFolder { get; set; } = null;
 
+        /// <summary>SharePoint settings, when <see cref="Type"/> is SharePoint.</summary>
+        public SharePointCrawlSettings? SharePoint { get; set; } = null;
+
+        /// <summary>SQL settings, when <see cref="Type"/> is Sql.</summary>
+        public SqlCrawlSettings? Sql { get; set; } = null;
+
+        /// <summary>Confluence settings, when <see cref="Type"/> is Confluence.</summary>
+        public ConfluenceCrawlSettings? Confluence { get; set; } = null;
+
+        /// <summary>Jira settings, when <see cref="Type"/> is Jira.</summary>
+        public JiraCrawlSettings? Jira { get; set; } = null;
+
+        /// <summary>ServiceNow settings, when <see cref="Type"/> is ServiceNow.</summary>
+        public ServiceNowCrawlSettings? ServiceNow { get; set; } = null;
+
         /// <summary>Which enumerated objects are kept. Never null.</summary>
         public CrawlFilter Filter
         {
@@ -182,6 +197,11 @@ namespace Pneuma.Core.Crawling
                 case CrawlPlanTypeEnum.AzureBlob: return AzureBlob;
                 case CrawlPlanTypeEnum.GoogleCloud: return GoogleCloud;
                 case CrawlPlanTypeEnum.LocalFolder: return LocalFolder;
+                case CrawlPlanTypeEnum.SharePoint: return SharePoint;
+                case CrawlPlanTypeEnum.Sql: return Sql;
+                case CrawlPlanTypeEnum.Confluence: return Confluence;
+                case CrawlPlanTypeEnum.Jira: return Jira;
+                case CrawlPlanTypeEnum.ServiceNow: return ServiceNow;
                 default: return null;
             }
         }
@@ -200,6 +220,11 @@ namespace Pneuma.Core.Crawling
             AzureBlob = null;
             GoogleCloud = null;
             LocalFolder = null;
+            SharePoint = null;
+            Sql = null;
+            Confluence = null;
+            Jira = null;
+            ServiceNow = null;
             if (settings == null) return;
             switch (Type)
             {
@@ -212,6 +237,11 @@ namespace Pneuma.Core.Crawling
                 case CrawlPlanTypeEnum.AzureBlob: AzureBlob = settings as AzureBlobCrawlSettings ?? throw new ArgumentException("AzureBlob plans take AzureBlobCrawlSettings."); break;
                 case CrawlPlanTypeEnum.GoogleCloud: GoogleCloud = settings as GoogleCloudCrawlSettings ?? throw new ArgumentException("GoogleCloud plans take GoogleCloudCrawlSettings."); break;
                 case CrawlPlanTypeEnum.LocalFolder: LocalFolder = settings as LocalFolderCrawlSettings ?? throw new ArgumentException("LocalFolder plans take LocalFolderCrawlSettings."); break;
+                case CrawlPlanTypeEnum.SharePoint: SharePoint = settings as SharePointCrawlSettings ?? throw new ArgumentException("SharePoint plans take SharePointCrawlSettings."); break;
+                case CrawlPlanTypeEnum.Sql: Sql = settings as SqlCrawlSettings ?? throw new ArgumentException("Sql plans take SqlCrawlSettings."); break;
+                case CrawlPlanTypeEnum.Confluence: Confluence = settings as ConfluenceCrawlSettings ?? throw new ArgumentException("Confluence plans take ConfluenceCrawlSettings."); break;
+                case CrawlPlanTypeEnum.Jira: Jira = settings as JiraCrawlSettings ?? throw new ArgumentException("Jira plans take JiraCrawlSettings."); break;
+                case CrawlPlanTypeEnum.ServiceNow: ServiceNow = settings as ServiceNowCrawlSettings ?? throw new ArgumentException("ServiceNow plans take ServiceNowCrawlSettings."); break;
             }
         }
 

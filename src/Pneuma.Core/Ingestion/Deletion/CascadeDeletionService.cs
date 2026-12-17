@@ -6,6 +6,7 @@ namespace Pneuma.Core.Ingestion.Deletion
     using System.Threading.Tasks;
     using Pneuma.Core.Database;
     using Pneuma.Core.Helpers;
+    using Pneuma.Core.Ingestion.Graph;
     using Pneuma.Core.Ingestion.Models;
     using Pneuma.Core.Integrations.Abstractions;
     using Pneuma.Core.Integrations.Interfaces;
@@ -223,6 +224,8 @@ namespace Pneuma.Core.Ingestion.Deletion
         {
             // Best-effort removal of a job's contributions to the external stores; never block the cascade.
             IGraphRepository jobGraph = await _GraphFactory.ForTenantAsync(job.TenantId, token).ConfigureAwait(false);
+            // Nodes other rows or documents still use are handed to them first, so they survive the job's own removal.
+            await TryExternalAsync(() => new StructuredFactReleaser(jobGraph).ReleaseAsync(job.Id, null, token)).ConfigureAwait(false);
             await TryExternalAsync(() => jobGraph.DeleteByJobAsync(job.Id, token)).ConfigureAwait(false);
             if (!String.IsNullOrEmpty(job.CollectionId))
             {

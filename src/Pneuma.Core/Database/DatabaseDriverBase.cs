@@ -88,6 +88,9 @@ namespace Pneuma.Core.Database
         /// <summary>Crawl object data access (the per-plan delta baseline).</summary>
         public ICrawlObjectMethods CrawlObjects { get; protected set; } = null!;
 
+        /// <summary>What crawl plans remember about their sources between runs.</summary>
+        public ICrawlPlanStateMethods CrawlPlanStates { get; protected set; } = null!;
+
         /// <summary>Crawl operation and operation object data access.</summary>
         public ICrawlOperationMethods CrawlOperations { get; protected set; } = null!;
 

@@ -124,7 +124,7 @@ namespace Pneuma.Server.Mcp
             if (request == null) return null;
             CrawlPlan plan = request.ToPlan(tenantId, subjectId);
             CrawlPlanService.Clean(plan);
-            List<string> errors = _Plans.Validate(plan, null);
+            List<string> errors = await _Plans.ValidateAsync(plan, null, token).ConfigureAwait(false);
             if (errors.Count > 0)
             {
                 await McpJsonRpc.SendErrorAsync(ctx, id, -32602, "Invalid params: " + String.Join(" ", errors)).ConfigureAwait(false);
@@ -161,7 +161,7 @@ namespace Pneuma.Server.Mcp
             CrawlPlan incoming = request.ToPlan(existing.TenantId, existing.SubjectId);
             CrawlPlanService.Clean(incoming);
             List<string> remaining = existing.SecretsSet.Where(s => request.ClearSecrets == null || !request.ClearSecrets.Contains(s, StringComparer.Ordinal)).ToList();
-            List<string> errors = _Plans.Validate(incoming, remaining);
+            List<string> errors = await _Plans.ValidateAsync(incoming, remaining, token).ConfigureAwait(false);
             if (errors.Count > 0)
             {
                 await McpJsonRpc.SendErrorAsync(ctx, id, -32602, "Invalid params: " + String.Join(" ", errors)).ConfigureAwait(false);

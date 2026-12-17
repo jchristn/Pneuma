@@ -1,7 +1,9 @@
 namespace Test.Shared.Support
 {
     using System;
+    using System.Data.Common;
     using System.IO;
+    using System.Runtime.CompilerServices;
     using System.Threading;
     using System.Threading.Tasks;
     using Pneuma.Core.Database;
@@ -17,6 +19,8 @@ namespace Test.Shared.Support
     /// </summary>
     public static class TestDatabase
     {
+        private static readonly ConditionalWeakTable<DatabaseDriverBase, DatabaseSettings> _Settings = new ConditionalWeakTable<DatabaseDriverBase, DatabaseSettings>();
+
         /// <summary>
         /// Create and initialize a fresh database driver, returning it along with a disposer that
         /// removes any temporary files.
@@ -31,7 +35,43 @@ namespace Test.Shared.Support
             // (a live Ollama on the default port made ingestion tests non-deterministic). Tests that need a working
             // model start a StubModelServer and point a runner at it.
             await FirstBootSeeder.SeedAsync(driver, new SeedOptions { OllamaBaseUrl = "http://127.0.0.1:9" }, new Pneuma.Core.Security.Aes256Cipher("pneuma-test-signing-key-0001"), token).ConfigureAwait(false);
+            _Settings.Add(driver, settings);
             return driver;
+        }
+
+        /// <summary>The settings a driver was created with.</summary>
+        /// <param name="driver">A driver from <see cref="CreateAsync"/>.</param>
+        /// <returns>The settings.</returns>
+        /// <exception cref="ArgumentException">Thrown when the driver was not created here.</exception>
+        public static DatabaseSettings SettingsOf(DatabaseDriverBase driver)
+        {
+            return _Settings.TryGetValue(driver, out DatabaseSettings? settings) ? settings : throw new ArgumentException("Not a test database.", nameof(driver));
+        }
+
+        /// <summary>A connection string that a SQL crawl plan can use to read a driver's database.</summary>
+        /// <param name="driver">A driver from <see cref="CreateAsync"/>.</param>
+        /// <returns>The connection string.</returns>
+        public static string ConnectionStringOf(DatabaseDriverBase driver)
+        {
+            DatabaseSettings settings = SettingsOf(driver);
+            DbConnectionStringBuilder builder = new DbConnectionStringBuilder();
+            if (settings.Type == DatabaseTypeEnum.Sqlite)
+            {
+                builder["Data Source"] = settings.Filename;
+                return builder.ConnectionString;
+            }
+            builder["Database"] = settings.DatabaseName;
+            builder["Password"] = settings.Password;
+            builder[settings.Type == DatabaseTypeEnum.Postgresql ? "Username" : "User ID"] = settings.Username;
+            if (settings.Type == DatabaseTypeEnum.SqlServer)
+            {
+                builder["Server"] = settings.Hostname + "," + settings.Port;
+                builder["TrustServerCertificate"] = "true";
+                return builder.ConnectionString;
+            }
+            builder[settings.Type == DatabaseTypeEnum.Postgresql ? "Host" : "Server"] = settings.Hostname;
+            builder["Port"] = settings.Port;
+            return builder.ConnectionString;
         }
 
         private static async Task<DatabaseSettings> BuildSettingsAsync(CancellationToken token)

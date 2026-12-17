@@ -65,6 +65,20 @@ the score is capped at 0.80, below the default review threshold, so they are nev
 With the defaults, initials and acronyms are always in the review band: the model decides, and without a model they are
 queued for review. Lower `AutoMergeThreshold` to 0.9 to merge them without asking.
 
+## Nodes from structured sources
+
+A crawler that reads records (the rows of a SQL query in Mapping mode, or Confluence pages and their authors) knows the key of each entity, and the
+node keeps it as a tag (`externalId.<space>:<key>`). These entities are resolved in this order:
+
+1. A node that already has the key is the entity, whatever its name is now. A renamed record keeps its node, and the old
+   name becomes an alias.
+2. Otherwise the steps above run on the name, so the record joins the node your documents created. The node then has the
+   key too.
+3. Two records with different keys in one key space are never joined, even when their names match.
+
+A node can have keys from several sources. Merging nodes by hand keeps the keys of both. When no model is in use for the
+record, a doubtful match goes to the review queue.
+
 ## Aliases
 
 A node's aliases are kept in two tags that Pneuma manages:

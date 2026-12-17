@@ -4,6 +4,7 @@ namespace Pneuma.Core.Crawling
     using System.Collections.Generic;
     using System.Linq;
     using Pneuma.Core.Enums;
+    using Pneuma.Core.Models;
 
     /// <summary>
     /// Compares a source's listing with a plan's baseline and decides what to do with each object. Pure: nothing is
@@ -13,7 +14,7 @@ namespace Pneuma.Core.Crawling
     {
         #region Public-Methods
 
-        /// <summary>Plan a run.</summary>
+        /// <summary>Plan a run from a complete listing.</summary>
         /// <param name="plan">The plan (filter, flags, and deletion limit).</param>
         /// <param name="listed">What the source lists now.</param>
         /// <param name="baseline">The plan's crawl objects from earlier runs.</param>
@@ -21,9 +22,26 @@ namespace Pneuma.Core.Crawling
         /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
         public static CrawlDelta Compute(CrawlPlan plan, IEnumerable<CrawledObject> listed, IEnumerable<CrawlObject> baseline)
         {
-            if (plan == null) throw new ArgumentNullException(nameof(plan));
             if (listed == null) throw new ArgumentNullException(nameof(listed));
             if (baseline == null) throw new ArgumentNullException(nameof(baseline));
+            return Compute(plan, new CrawlSourceListing
+            {
+                Listing = new CrawlListing { Objects = listed.ToList() },
+                Baseline = baseline.ToList()
+            });
+        }
+
+        /// <summary>Plan a run from a complete or incremental listing.</summary>
+        /// <param name="plan">The plan (filter, flags, and deletion limit).</param>
+        /// <param name="source">The listing, the plan's tracked objects, and their links.</param>
+        /// <returns>The planned actions.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
+        public static CrawlDelta Compute(CrawlPlan plan, CrawlSourceListing source)
+        {
+            if (plan == null) throw new ArgumentNullException(nameof(plan));
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            List<CrawledObject> listed = source.Listing.Objects;
+            List<CrawlObject> baseline = source.Baseline;
 
             Dictionary<string, CrawlObject> known = new Dictionary<string, CrawlObject>(StringComparer.Ordinal);
             foreach (CrawlObject obj in baseline)
@@ -74,10 +92,33 @@ namespace Pneuma.Core.Crawling
                     continue;
                 }
 
-                delta.Items.Add(new CrawlDeltaItem { Key = obj.Key, Action = CrawlActionEnum.Unchanged, Source = obj, Baseline = prior });
+                string? renamed = plan.ProcessUpdates ? Renamed(source, prior, obj) : null;
+                delta.Items.Add(new CrawlDeltaItem
+                {
+                    Key = obj.Key,
+                    Action = renamed == null ? CrawlActionEnum.Unchanged : CrawlActionEnum.Metadata,
+                    Source = obj,
+                    Baseline = prior,
+                    Detail = renamed
+                });
             }
 
-            List<CrawlObject> gone = known.Values.Where(o => !kept.Contains(o.ExternalKey)).OrderBy(o => o.ExternalKey, StringComparer.Ordinal).ToList();
+            List<CrawlObject> unlisted = new List<CrawlObject>();
+            if (!source.Listing.IsComplete)
+            {
+                // Only changes were listed: an object that was not mentioned is still there.
+                unlisted = known.Values.Where(o => !seen.Contains(o.ExternalKey) && !source.Listing.RemovedKeys.Contains(o.ExternalKey)).ToList();
+                foreach (CrawlObject obj in unlisted)
+                {
+                    CrawlActionEnum action = CrawlActionEnum.Unchanged;
+                    if (obj.Status == CrawlObjectStatusEnum.Missing) action = CrawlActionEnum.Missing;
+                    else if (obj.Status == CrawlObjectStatusEnum.Failed && plan.RetryFailedObjects && obj.LinkId != null) action = CrawlActionEnum.Retry;
+                    delta.Items.Add(new CrawlDeltaItem { Key = obj.ExternalKey, Action = action, Baseline = obj });
+                }
+            }
+            HashSet<string> present = new HashSet<string>(unlisted.Select(o => o.ExternalKey), StringComparer.Ordinal);
+
+            List<CrawlObject> gone = known.Values.Where(o => !kept.Contains(o.ExternalKey) && !present.Contains(o.ExternalKey)).OrderBy(o => o.ExternalKey, StringComparer.Ordinal).ToList();
             if (plan.ProcessDeletions)
             {
                 int linked = known.Values.Count(o => o.LinkId != null);
@@ -109,6 +150,20 @@ namespace Pneuma.Core.Crawling
         {
             if (String.IsNullOrEmpty(prior) || String.IsNullOrEmpty(current)) return true;
             return !String.Equals(prior, current, StringComparison.Ordinal);
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static string? Renamed(CrawlSourceListing source, CrawlObject prior, CrawledObject obj)
+        {
+            SubjectLink? link;
+            if (prior.LinkId == null || !source.Links.TryGetValue(prior.LinkId, out link)) return null;
+            bool title = !String.IsNullOrWhiteSpace(obj.Title) && !String.Equals(obj.Title, link.Title, StringComparison.Ordinal);
+            bool uri = !String.IsNullOrEmpty(obj.Uri) && !String.Equals(obj.Uri, link.Url, StringComparison.Ordinal);
+            if (title) return "Renamed from " + link.Title + " without a content change.";
+            return uri ? "Moved without a content change." : null;
         }
 
         #endregion

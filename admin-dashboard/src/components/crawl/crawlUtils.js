@@ -1,10 +1,10 @@
 // Shared helpers for the crawl plan screens: status tones, schedule summaries, and the conversion between a
 // plan's settings object and the schema-driven form's text values.
 
-export const PLAN_TYPES = ['Web', 'Sitemap', 'S3', 'Cifs', 'Nfs', 'GitHub', 'AzureBlob', 'GoogleCloud', 'LocalFolder'];
+export const PLAN_TYPES = ['Web', 'Sitemap', 'S3', 'Cifs', 'Nfs', 'GitHub', 'AzureBlob', 'GoogleCloud', 'LocalFolder', 'SharePoint', 'Sql', 'Confluence', 'Jira', 'ServiceNow'];
 export const OPERATION_STATUSES = ['Running', 'Ingesting', 'Succeeded', 'PartiallySucceeded', 'Failed', 'Cancelled', 'Held'];
 export const OBJECT_STATUSES = ['Active', 'Missing', 'Failed', 'Excluded'];
-export const ACTIONS = ['Add', 'Update', 'Retry', 'Delete', 'Skip', 'Fail'];
+export const ACTIONS = ['Add', 'Update', 'Retry', 'Delete', 'Skip', 'Fail', 'Metadata'];
 
 export function settingsProperty(type) {
   if (!type) return 'web';

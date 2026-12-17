@@ -63,6 +63,12 @@ namespace Pneuma.Core.Ingestion.Stages
             Subject? subject = await _Deps.Db.Subjects.ReadByIdAsync(job.SubjectId, token).ConfigureAwait(false);
             context.SubjectName = subject?.DisplayName ?? "Unknown subject";
 
+            if (!context.UsesModel)
+            {
+                await UseFactsAsync(context, subject, token).ConfigureAwait(false);
+                return;
+            }
+
             // The runner, prompts (system default, tenant and subject overrides), and pinned ontology version are resolved
             // once per job. No completion endpoint is a deterministic hard failure.
             ClassificationSetup? setup = await ClassificationSetupBuilder.BuildAsync(_Deps.Db, _Deps.Cipher, job.TenantId, subject, job.CompletionEndpointId, token).ConfigureAwait(false);
@@ -103,6 +109,7 @@ namespace Pneuma.Core.Ingestion.Stages
             }
 
             await _Deps.Journal.TryStoreAsync("subgraph", () => _Deps.Artifacts.PutSubgraphAsync(job.LinkId, Json.Serialize(subgraph), token), token).ConfigureAwait(false);
+            AddFacts(subgraph, context.Facts);
             context.Subgraph = subgraph;
             context.Provenance = setup.Provenance + ", cache " + job.Completeness.ClassificationCacheHits.ToString(CultureInfo.InvariantCulture) + "/" +
                 job.Completeness.ClassificationBatches.ToString(CultureInfo.InvariantCulture) + " hits";
@@ -114,6 +121,28 @@ namespace Pneuma.Core.Ingestion.Stages
         #endregion
 
         #region Private-Methods
+
+        /// <summary>Take the source's own facts as the candidate subgraph, without a model or a completion endpoint.</summary>
+        private async Task UseFactsAsync(StageContext context, Subject? subject, CancellationToken token)
+        {
+            ClassificationSetup setup = await ClassificationSetupBuilder.BuildOntologyAsync(_Deps.Db, context.Job.TenantId, subject, token).ConfigureAwait(false);
+            context.Classification = setup;
+            MatchTaxonomy(context, setup, context.Cells);
+            CandidateSubgraph subgraph = new CandidateSubgraph();
+            AddFacts(subgraph, context.Facts);
+            await _Deps.Journal.TryStoreAsync("subgraph", () => _Deps.Artifacts.PutSubgraphAsync(context.Job.LinkId, Json.Serialize(subgraph), token), token).ConfigureAwait(false);
+            context.Subgraph = subgraph;
+            context.Provenance = setup.Provenance;
+            context.Message = "The source maps to the graph directly, without a model: " + subgraph.Nodes.Count + " node(s) and " + subgraph.Edges.Count + " relationship(s).";
+        }
+
+        /// <summary>Add the source's own facts to what the model proposed.</summary>
+        private static void AddFacts(CandidateSubgraph subgraph, CandidateSubgraph? facts)
+        {
+            if (facts == null) return;
+            subgraph.Nodes.AddRange(facts.Nodes);
+            subgraph.Edges.AddRange(facts.Edges);
+        }
 
         /// <summary>Match the pinned version's taxonomy in every cell (deterministic, no model call).</summary>
         private static void MatchTaxonomy(StageContext context, ClassificationSetup setup, List<ExtractedCell> cells)

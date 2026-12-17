@@ -647,7 +647,7 @@ export class PneumaClient {
      * Create a crawl plan that keeps a subject in sync with a source. Secret settings (passwords, keys, tokens) are
      * write-only: they are stored encrypted and never returned; `secretsSet` names the ones stored.
      * @param {string} subjectId
-     * @param {object} plan `{ name, type, web|sitemap|s3|cifs|nfs, filter?, schedule?, processAdditions?, processUpdates?, processDeletions?, maxDeletionFraction?, labels?, tags? }`
+     * @param {object} plan `{ name, type, web|sitemap|s3|cifs|nfs|gitHub|azureBlob|googleCloud|localFolder|sharePoint|sql|confluence|jira|serviceNow, filter?, schedule?, processAdditions?, processUpdates?, processDeletions?, maxDeletionFraction?, labels?, tags? }`
      * @returns {Promise<object>}
      */
     createCrawlPlan(subjectId, plan) {

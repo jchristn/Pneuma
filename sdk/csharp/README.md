@@ -356,6 +356,7 @@ catch (PneumaException ex)
 
 The client exposes methods for: health; token validate/details/logout; tenants CRUD; users CRUD;
 credentials create/list/get/delete; roles, permissions, assignments, and audit; subjects CRUD;
+crawl plans and crawl operations for every source type (SharePoint Online, Confluence, Jira, ServiceNow, and SQL databases included);
 content links (submit/list/get/delete) and ingestion jobs (list/detail/restart); model runners CRUD;
 prompts CRUD; per-subject prompt overrides (list/set/delete); request history
 (list/summary/get/delete/bulk-delete); knowledge-graph node/neighbors/edges; full-text search;
@@ -370,7 +371,7 @@ provenance and audit-chain verification; liveness and readiness probes; and serv
 `src/Test.Automated` is a console app that runs a smoke test against a live server at
 `http://127.0.0.1:8080` (logging in as `admin@pneuma` / `password`). It prints PASS/FAIL per step
 and exits non-zero on failure. It first runs offline steps that check request building and response
-deserialization (graph explorer, graph curation, entity resolution, provenance, audit verification, health probes) against an
+deserialization (crawl plans, graph explorer, graph curation, entity resolution, provenance, audit verification, health probes) against an
 in-memory HTTP handler. When the server is unreachable it prints SKIPPED for each live step and exits zero
 (unless an offline step failed), so it is safe to run in environments without a server.
 

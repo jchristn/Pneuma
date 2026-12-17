@@ -2,7 +2,7 @@ namespace Pneuma.Core.Crawling.Crawlers
 {
     using System;
 
-    /// <summary>A successful HTTP fetch made by a crawler: the body and the headers change detection uses.</summary>
+    /// <summary>An HTTP response made by a crawler: the body and the headers change detection uses.</summary>
     public class CrawlHttpResponse
     {
         #region Public-Members
@@ -25,6 +25,15 @@ namespace Pneuma.Core.Crawling.Crawlers
 
         /// <summary>Last-Modified header, or null.</summary>
         public DateTime? LastModifiedUtc { get; set; } = null;
+
+        /// <summary>How long the server asked to wait before retrying (Retry-After), or null.</summary>
+        public TimeSpan? RetryAfter { get; set; } = null;
+
+        /// <summary>Location header, or null.</summary>
+        public string? Location { get; set; } = null;
+
+        /// <summary>Matching records in all, from X-Total-Count; null when not sent.</summary>
+        public int? TotalCount { get; set; } = null;
 
         #endregion
 

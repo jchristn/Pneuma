@@ -1,0 +1,58 @@
+namespace Pneuma.Core.Crawling
+{
+    using Pneuma.Core.Crawling.Sql;
+
+    /// <summary>
+    /// Settings for a SQL crawl plan: one query against one database, whose rows are ingested as documents or mapped to
+    /// graph nodes and relationships without a model.
+    /// </summary>
+    public class SqlCrawlSettings
+    {
+        #region Public-Members
+
+        /// <summary>Database kind: PostgreSql, MySql, SqlServer, or Sqlite.</summary>
+        [CrawlSetting("Database", "The kind of database.", Required = true, Options = new[] { "PostgreSql", "MySql", "SqlServer", "Sqlite" })]
+        public string Provider { get; set; } = "PostgreSql";
+
+        /// <summary>Connection string. Secret.</summary>
+        [CrawlSetting("Connection string", "ADO.NET connection string, for example Host=db.example.com;Database=hr;Username=pneuma_reader;Password=... Use a read-only database user. A SQLite file must be under a folder the administrator allows. Stored encrypted and never returned.", Secret = true, Required = true)]
+        public string? ConnectionString { get; set; } = null;
+
+        /// <summary>The query.</summary>
+        [CrawlSetting("Query", "A single SELECT statement. Pneuma runs it as a subquery in a read-only transaction and adds its own conditions, so leave out ORDER BY and the final semicolon.", Required = true, Multiline = true)]
+        public string Query { get; set; } = string.Empty;
+
+        /// <summary>The result column that identifies a row.</summary>
+        [CrawlSetting("Key column", "The result column that identifies a row. Its values must be unique and never null.", Required = true)]
+        public string KeyColumn { get; set; } = string.Empty;
+
+        /// <summary>The result column that grows whenever a row changes.</summary>
+        [CrawlSetting("Version column", "A result column that increases whenever a row changes (an updated-at time, a row version). With it, later runs read only changed rows; without it, every run reads and compares every row.")]
+        public string? VersionColumn { get; set; } = null;
+
+        /// <summary>The result column used as each row's title.</summary>
+        [CrawlSetting("Title column", "The result column shown as the title of each row's source. Leave empty to use the key.")]
+        public string? TitleColumn { get; set; } = null;
+
+        /// <summary>What a row becomes: Document or Mapping.</summary>
+        [CrawlSetting("Mode", "Document turns each row into text and ingests it like any document. Mapping turns columns into graph nodes and relationships as configured, without a model.", Options = new[] { "Document", "Mapping" })]
+        public string Mode { get; set; } = "Document";
+
+        /// <summary>Text template of a row, in Document mode.</summary>
+        [CrawlSetting("Template", "Document mode: the text of each row, with {{column}} where a value goes. Leave empty to list every column and its value.", Multiline = true)]
+        public string? Template { get; set; } = null;
+
+        /// <summary>Command timeout in seconds.</summary>
+        [CrawlSetting("Command timeout (seconds)", "How long one database command may run.", Min = 1, Max = 3600)]
+        public int CommandTimeoutSeconds { get; set; } = 60;
+
+        /// <summary>Rows read per batch.</summary>
+        [CrawlSetting("Batch size", "How many rows are read at a time while listing.", Min = 1, Max = 50000)]
+        public int BatchSize { get; set; } = 2000;
+
+        /// <summary>The graph mapping, in Mapping mode.</summary>
+        public SqlGraphMapping? Mapping { get; set; } = null;
+
+        #endregion
+    }
+}

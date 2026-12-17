@@ -23,6 +23,9 @@ namespace Pneuma.Core.Crawling
         /// <summary>True when the field must have a value.</summary>
         public bool Required { get; set; } = false;
 
+        /// <summary>True for text that spans lines, so forms offer a text area.</summary>
+        public bool Multiline { get; set; } = false;
+
         /// <summary>Minimum for an integer field, or null.</summary>
         public long? Min { get; set; } = null;
 

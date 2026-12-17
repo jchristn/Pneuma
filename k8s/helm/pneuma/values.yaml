@@ -213,7 +213,7 @@ server:
         tenantId: "pneuma"
         tenantName: "Pneuma"
         defaultCollectionName: "default"
-        defaultCollectionDimensionality: 384
+        defaultCollectionDimensionality: 768
       liteGraph:
         # Empty: the in-cluster LiteGraph service.
         endpoint: ""

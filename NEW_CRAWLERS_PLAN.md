@@ -40,13 +40,27 @@ Squirro among the tier-2 vendors ship a credible first-party M365 crawler.
 **Design.** A `SharePoint` crawl plan type. It authenticates with an Entra ID app registration (client credentials; the
 secret or certificate is write-only). It enumerates sites, drives, and folders through Microsoft Graph, and uses
 `driveItem` delta queries so each run fetches only changes since the last delta token. The version token is the
-item's `eTag`. Teams channel files live in SharePoint document libraries and come with no extra work; OneDrive is the
+item's `cTag`, which changes only with the content, so a rename or move updates the link without re-ingesting. Teams channel files live in SharePoint document libraries and come with no extra work; OneDrive is the
 same API against a user's drive. The connectivity test reports each layer: token acquisition, Graph reachability, site
 resolution, and drive read.
 
 **Tests.** A loopback stub of the Graph endpoints (token, sites, drives, delta with `@odata.nextLink` and
 `@odata.deltaLink`). Positive: first run, incremental delta, rename, delete. Negative: expired secret, throttling with
 `Retry-After`, a site the app cannot read, and a delta token the server has expired (fall back to a full enumeration).
+
+**As built (2026-12-16).** Refinements made while implementing:
+
+- The authority and Graph base URLs are settings. Sites are resolved by address (`/sites/{hostname}:/{path}`) or ID, never
+  by search, so `Sites.Selected` is enough; `Sites.Read.All` also works.
+- Delta works only on a library's root, so folder scoping is applied by Pneuma. SharePoint's delta leaves out `cTag` and
+  the parent path, so in-scope changed files are read once more for the cTag (a full listing reads them a folder at a
+  time), and the folder tree is kept between runs to work out paths and to find the files under a renamed folder.
+- Delta links and the folder tree live in `crawlplanstates` (migration 40) and are committed only when a run succeeds. A
+  change to the plan's source settings or filter discards them.
+- 410 Gone follows the `Location` Graph gives, else starts over, and reconciles the full listing with the plan's objects.
+- Downloads use `@microsoft.graph.downloadUrl` without credentials; the address never appears in errors or logs.
+- `CrawlRestClient` (`Crawling/Crawlers/Rest/`) holds bearer and basic credentials, paging, and `Retry-After` handling for
+  C3 to reuse.
 
 ### C2. SQL database crawler with declarative graph mapping
 
@@ -73,14 +87,48 @@ incremental run on the version column, delete, a mapping producing nodes and edg
 meeting an extracted entity. Negative: bad connection string, a query that fails, a key column missing from the result,
 a mapping naming a type or edge outside the ontology, and duplicate keys.
 
+**As built (2026-12-16).** Refinements made while implementing:
+
+- The query runs as a subquery; Pneuma adds the watermark, the ordering on (version, key), and the row limit in each
+  provider's dialect, with parameters. The watermark is kept in `crawlplanstates` and committed only when a run succeeds.
+- Every run scans the keys, which finds deleted rows and also rows committed late with an old version value.
+- PostgreSQL, MySQL, and SQLite use read-only transactions. SQL Server has none, so its transaction is always rolled back.
+- The mapping is stored in `crawlsqlmappings`, `crawlsqlcolumns`, and `crawlsqledges` (migration 41), and is part of the
+  plan's scope: changing it re-ingests every row.
+- Mapped nodes carry their row keys as tags (`externalId.<space>:<key>`). The key finds the node first; entity resolution
+  by name runs only when no node has the key, and never joins two nodes whose keys in one space differ. A relationship to
+  a row not read yet makes a placeholder node that the row later fills in.
+- Each mapped relationship has an assertion key, so a changed row replaces its own relationships instead of adding
+  evidence to them. Deleting a row removes its facts; a node that something else supports stays.
+- Mapping mode calls no model, so entity resolution's close calls go to the review queue instead of the judge.
+- `keySpace` lets two plans say that their keys identify the same things.
+
 ### C3. Confluence, Jira, and ServiceNow crawlers
 
-**Design.** Crawl plan types on the same framework as C1, using each product's REST API with an API token
-(write-only). Incremental sync uses the last-modified query each API supports. Page and issue hierarchy becomes
+**Design.** Crawl plan types on the same framework as C1, using each product's REST API. Confluence and
+Jira use an account email and API token; ServiceNow has no plain API token, so it uses basic authentication or OAuth
+client credentials (all write-only). Incremental sync uses the last-modified query each API supports. Page and issue hierarchy becomes
 `HAS_PART` edges, and authors become `CREATED_BY`.
 
 **Tests.** Loopback stubs of each API. Positive: first run, incremental run, hierarchy edges, delete. Negative: bad
 token, rate limiting, a space or project the token cannot read, and pagination edge cases.
+
+**As built (2026-12-16).** Refinements made while implementing:
+
+- A full listing runs first and then every `reconcileHours` (default 24; 0 for every run). It is how deletions are found.
+  Runs in between read only changes and never delete.
+- Confluence uses the v2 API: `sort=-modified-date`, stopping a little past the last change seen. The version token is the
+  version number plus the parent, so a moved page is re-ingested and its graph relationship follows.
+- Jira uses `/rest/api/3/search/jql`, because Atlassian removed `/search`. Issues are keyed on their immutable ID, not on
+  the key, so a move between projects keeps the link. Query times are converted to the account's time zone.
+- ServiceNow query times may be read as UTC or in the user's time zone, so runs look back 12 hours. Pages overlap, and
+  a short page is not taken as the last one, because records the user cannot read are removed after a page is cut.
+- `HAS_PART` and `CREATED_BY` are ordinary domain relationships: they go through the approved ontology's rules and entity
+  resolution like extracted facts. Nodes are keyed on the application's IDs, so renames keep their nodes.
+- A relationship between containers (space and folder, category and knowledge base) is asserted by every item below it. It is
+  kept once and goes when the last of those items does.
+- The project, parent, category, and author are not repeated in the ingested text. With a real model they came back as a
+  second, sometimes reversed, set of relationships.
 
 ## Checklist
 
@@ -88,10 +136,14 @@ Tick an item when its server, dashboard, SDK, MCP, Postman, documentation, and t
 
 | Done | ID | Item |
 |:---:|---|---|
-| ☐ | C1 | SharePoint Online / M365 crawler |
-| ☐ | C2 | SQL database crawler with declarative graph mapping |
-| ☐ | C3 | Confluence, Jira, and ServiceNow crawlers |
+| ☑ | C1 | SharePoint Online / M365 crawler |
+| ☑ | C2 | SQL database crawler with declarative graph mapping |
+| ☑ | C3 | Confluence, Jira, and ServiceNow crawlers |
 
 ## Progress log
 
 - 2026-12-16: Plan created from the remaining crawler items of `archive/ENTERPRISE_IMPROVEMENTS.md`; E17 merged into C2.
+- 2026-12-16: C1 done: SharePoint crawler, incremental crawl state (migration 40), shared REST client, all surfaces, and the `SharePointCrawler` suite (13 cases).
+- 2026-12-16: C2 done: SQL crawler with Document and Mapping modes, mapping tables (migration 41), facts with record keys in the graph merge, a mapping editor in both dashboards, all other surfaces, and the `SqlCrawler` (9 cases), `SqlMapping` (7), and `SqlDialect` (5) suites, run on all four databases.
+- 2026-12-16: C3 done: Confluence, Jira, and ServiceNow crawlers on the C1 REST client, relationships shared by several objects in the graph merge, all surfaces, and the `ConfluenceCrawler` (8 cases), `JiraCrawler` (7), and `ServiceNowCrawler` (7) suites.
+- 2026-12-16: End-to-end check on a temporary Docker stack (Pneuma, LiteGraph, RecallDB, DocumentAtom, Less3, PostgreSQL, local models). SQL crawls ran against real PostgreSQL, MySQL, and SQL Server databases. Confluence, Jira, ServiceNow, and SharePoint ran against the test stand-ins, with Confluence and Jira traffic checked by Prism against Atlassian's published OpenAPI documents (no violations). Not yet run against the live cloud services. Fixed on the way: container and author lines removed from the ingested text, and the default collection size (768).

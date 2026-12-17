@@ -8,7 +8,7 @@ namespace Pneuma.Core.Wizard
     {
         #region Public-Members
 
-        /// <summary>How to add it: Links, Text, or a crawl plan type (Web, Sitemap, GitHub, S3, AzureBlob, GoogleCloud, Cifs, Nfs, LocalFolder).</summary>
+        /// <summary>How to add it: Links, Text, or a crawl plan type (Web, Sitemap, GitHub, S3, AzureBlob, GoogleCloud, Cifs, Nfs, LocalFolder, SharePoint, Sql, Confluence, Jira, ServiceNow).</summary>
         public string Kind { get; set; } = "Links";
 
         /// <summary>Short title.</summary>

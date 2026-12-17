@@ -77,6 +77,13 @@ namespace Pneuma.Core.Integrations.Abstractions
         /// <returns>Matching nodes.</returns>
         Task<List<GraphNode>> SearchNodesByTagsAsync(Dictionary<string, string> tags, int maxResults, CancellationToken token = default);
 
+        /// <summary>Find edges that carry all of the given tags.</summary>
+        /// <param name="tags">Tags an edge must have.</param>
+        /// <param name="maxResults">Most edges to return.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The edges; empty when none match or the store cannot be read.</returns>
+        Task<List<GraphEdge>> SearchEdgesByTagsAsync(Dictionary<string, string> tags, int maxResults, CancellationToken token = default);
+
         /// <summary>Get the neighbor nodes of a node.</summary>
         /// <param name="nodeId">Node identifier.</param>
         /// <param name="token">Cancellation token.</param>

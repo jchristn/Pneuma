@@ -43,6 +43,21 @@ namespace Pneuma.Sdk.Requests
         /// <summary>Local folder settings.</summary>
         public LocalFolderCrawlSettings? LocalFolder { get; set; } = null;
 
+        /// <summary>SharePoint settings, when <see cref="Type"/> is SharePoint.</summary>
+        public SharePointCrawlSettings? SharePoint { get; set; } = null;
+
+        /// <summary>SQL settings, when <see cref="Type"/> is Sql.</summary>
+        public SqlCrawlSettings? Sql { get; set; } = null;
+
+        /// <summary>Confluence settings, when <see cref="Type"/> is Confluence.</summary>
+        public ConfluenceCrawlSettings? Confluence { get; set; } = null;
+
+        /// <summary>Jira settings, when <see cref="Type"/> is Jira.</summary>
+        public JiraCrawlSettings? Jira { get; set; } = null;
+
+        /// <summary>ServiceNow settings, when <see cref="Type"/> is ServiceNow.</summary>
+        public ServiceNowCrawlSettings? ServiceNow { get; set; } = null;
+
         /// <summary>Filter.</summary>
         public CrawlFilter? Filter { get; set; } = null;
 

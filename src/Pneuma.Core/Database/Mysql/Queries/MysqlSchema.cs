@@ -294,6 +294,7 @@ namespace Pneuma.Core.Database.Mysql.Queries
                 {
                     "CREATE TABLE IF NOT EXISTS entityresolutions (id VARCHAR(64) PRIMARY KEY, tenantid VARCHAR(64) NOT NULL, subjectid VARCHAR(64) NOT NULL, jobid VARCHAR(64), nodetype VARCHAR(256) NOT NULL, candidatename VARCHAR(512) NOT NULL, normalizedname VARCHAR(512) NOT NULL, creatednodeid VARCHAR(128), matchednodeid VARCHAR(128), matchednodename VARCHAR(512), score DOUBLE NOT NULL DEFAULT 0, method VARCHAR(16) NOT NULL, decision VARCHAR(16) NOT NULL, reason TEXT, editid VARCHAR(64), decidedbyuserid VARCHAR(64), decidedutc VARCHAR(32), createdutc VARCHAR(32) NOT NULL, lastupdateutc VARCHAR(32) NOT NULL, KEY idx_entityresolutions_subject (tenantid, subjectid, decision, createdutc), KEY idx_entityresolutions_job (tenantid, jobid));"
                 }));
+                list.AddRange(MysqlCrawlerSchema.Migrations());
                 return list;
             }
         }

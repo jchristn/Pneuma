@@ -299,7 +299,7 @@ Tick an item when its server, dashboard, SDK, MCP, Postman, documentation, and t
 
 | Done | ID | Item |
 |:---:|---|---|
-| → | E1 | SharePoint Online / M365 crawler (moved to NEW_CRAWLERS_PLAN.md) |
+| ☑ | E1 | SharePoint Online / M365 crawler (done as C1 in NEW_CRAWLERS_PLAN.md) |
 | ☑ | E2 | Reproducible classification |
 | ☑ | E3 | LLM-assisted ontology authoring |
 | ☑ | E4 | Ontology constraint rules |
@@ -307,10 +307,10 @@ Tick an item when its server, dashboard, SDK, MCP, Postman, documentation, and t
 | ☑ | E6 | Standard graph export and taxonomy import |
 | ☑ | E7 | Ontology versioning and approval |
 | ☑ | E9 | Entity resolution |
-| → | E10 | SQL database crawler (moved to NEW_CRAWLERS_PLAN.md) |
+| ☑ | E10 | SQL database crawler (done as C2 in NEW_CRAWLERS_PLAN.md) |
 | ☑ | E11 | Helm chart and Kubernetes packaging |
-| → | E12 | Confluence, Jira, and ServiceNow crawlers (moved to NEW_CRAWLERS_PLAN.md) |
+| ☑ | E12 | Confluence, Jira, and ServiceNow crawlers (done as C3 in NEW_CRAWLERS_PLAN.md) |
 | ☑ | E13 | Tamper-evident provenance |
 | ☑ | E15 | Temporal facts |
 | ☑ | E16 | Interactive graph explorer |
-| → | E17 | Declarative structured-to-graph mapping (merged into E10, moved) |
+| ☑ | E17 | Declarative structured-to-graph mapping (done with E10 as C2 in NEW_CRAWLERS_PLAN.md) |
